@@ -46,6 +46,7 @@ import {
   CheckSquare,
   Bell,
   AlertTriangle,
+  ArrowLeft,
   ArrowRight,
   Filter,
   Menu,
@@ -182,6 +183,13 @@ export default function AdminPanel({
   const [searchWedding, setSearchWedding] = useState('');
   const [selectedWeddingId, setSelectedWeddingId] = useState<string>(weddings[0]?.id || '');
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (weddings.length === 0) return;
+    if (!selectedWeddingId || !weddings.some(w => w.id === selectedWeddingId)) {
+      setSelectedWeddingId(weddings[0].id);
+    }
+  }, [weddings, selectedWeddingId]);
 
   // Stato Gestione Album Nozze & Monitoraggio Memoria di Valeria
   const [albumWeddingFilter, setAlbumWeddingFilter] = useState<string>('all');
@@ -2241,8 +2249,8 @@ export default function AdminPanel({
         onLogout={onLogout}
       />
 
-      {/* HEADER AGENZIA CON CONTROLLI PRINCIPALI */}
-      <div className="bg-white border-b border-neutral-200 sticky top-16 z-30 shadow-2xs">
+      {/* HEADER EXECUTIVE AGENZIA (SCORRE CON LA PAGINA PER LASCIARE SPAZIO ALLA BARRA FISSA IN ALTO) */}
+      <div className="bg-white border-b border-neutral-200">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             {/* PULSANTE MENU HAMBURGER (3 LINIE) PER SCORRIMENTO LATERALE */}
@@ -2353,12 +2361,97 @@ export default function AdminPanel({
             </div>
           </div>
         </div>
+      </div>
 
-        {/* BARRA TAB PRINCIPALI - Scrollabile su Mobile */}
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col gap-1 border-t border-neutral-100 pt-2 overflow-hidden">
-          {/* Gruppo: Gestione Matrimonio (Contestuale) */}
+      {/* BARRA FISSA IN ALTO (STICKY): MATRIMONIO IN ANALISI + TAB NAVIGAZIONE SEZIONI */}
+      <div className="sticky top-[72px] z-30 bg-white/95 backdrop-blur-md border-b border-neutral-200 shadow-sm">
+        {/* MATRIMONIO IN ANALISI SEMPRE VISIBILE IN MANIERA FISSA IN ALTO QUANDO SI ENTRA NELLE SCHEDE */}
+        {activeTab !== 'weddings' && activeTab !== 'settings' && selectedWedding && (
+          <div className="bg-stone-900 text-white border-b border-amber-500/30">
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2 flex flex-col lg:flex-row lg:items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2.5 flex-wrap min-w-0">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('weddings')}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-stone-200 text-[11px] font-semibold transition-colors cursor-pointer shrink-0"
+                  title="Torna all'elenco matrimoni"
+                >
+                  <ArrowLeft className="w-3 h-3" />
+                  <span className="hidden sm:inline">Matrimoni</span>
+                </button>
+
+                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/40 text-amber-200 text-[10px] font-bold uppercase tracking-wider shrink-0">
+                  <Heart className="w-3 h-3 fill-amber-300 text-amber-300" />
+                  <span>Matrimonio in analisi</span>
+                </span>
+
+                <span className="font-serif-luxury font-bold text-sm sm:text-base text-white truncate">
+                  {selectedWedding.coupleNames}
+                </span>
+
+                <span className="px-2 py-0.5 rounded bg-amber-900/80 border border-amber-500/40 font-mono font-bold text-[11px] text-amber-200 shrink-0">
+                  {selectedWedding.weddingCode}
+                </span>
+
+                <span className="hidden xl:inline-flex items-center gap-2 text-[11px] text-stone-300 truncate">
+                  <span>📍 {selectedWedding.venue || 'Masseria'}, {selectedWedding.city}</span>
+                  <span>·</span>
+                  <span>📅 {ensureItalianDateFormat(selectedWedding.weddingDate)}</span>
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2 flex-wrap">
+                <select
+                  value={selectedWeddingId}
+                  onChange={(e) => setSelectedWeddingId(e.target.value)}
+                  aria-label="Seleziona matrimonio in analisi"
+                  className="px-2.5 py-1 bg-stone-800 border border-stone-700 rounded-lg text-[11px] font-semibold text-white focus:outline-none focus:ring-1 focus:ring-amber-400 max-w-[230px] cursor-pointer"
+                >
+                  {weddings.map(w => (
+                    <option key={w.id} value={w.id}>
+                      {w.coupleNames} ({w.weddingCode})
+                    </option>
+                  ))}
+                </select>
+
+                {activeTab !== 'couple_sheet' && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('couple_sheet')}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-bold text-[11px] transition-colors cursor-pointer shrink-0"
+                  >
+                    <FileText className="w-3 h-3" />
+                    <span>Scheda Sposi</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => handleCopyLink(selectedWedding.weddingCode || '')}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-amber-200 font-semibold text-[11px] transition-colors cursor-pointer shrink-0"
+                >
+                  {copiedCode === selectedWedding.weddingCode ? (
+                    <>
+                      <Check className="w-3 h-3 text-emerald-400" />
+                      <span>Copiato</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3 h-3" />
+                      <span className="hidden sm:inline">Copia Link</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* BARRA TAB PRINCIPALI - Sempre accessibile scorrendo */}
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col gap-1 pt-2 pb-1.5">
+          {/* Gruppo: Gestione Matrimonio (Contestuale) + Amministrazione */}
           <div className="overflow-x-auto pb-1 scrollbar-hide">
-            <div className="flex items-center gap-2 whitespace-nowrap">
+            <div className="flex items-center gap-1.5 whitespace-nowrap">
               {[
                 { id: 'weddings', label: `Matrimoni (${weddings.length})`, icon: Building2 },
                 { id: 'couple_sheet', label: 'Scheda Sposi & Dossier', icon: FileText },
@@ -2367,7 +2460,7 @@ export default function AdminPanel({
                 { id: 'experiences', label: `Esperienze (${selectedWedding?.experiences?.length || 0})`, icon: Compass },
                 { id: 'transfers', label: `Transfer (${selectedWedding?.transfers?.length || 0})`, icon: Car },
                 { id: 'services', label: `Beauty/Extra (${selectedWedding?.extraServices?.length || 0})`, icon: Sparkles },
-                { id: 'chat', label: `Concierge Chat (${conversationsList.filter(c => c.messages.length > 0).length})`, icon: MessageCircle },
+                { id: 'chat', label: `Chat (${conversationsList.filter(c => c.messages.length > 0).length})`, icon: MessageCircle },
                 { id: 'wishlist', label: `Desideri (${wishRequests.length})`, icon: Sparkles },
                 { id: 'payments', label: `Incassi (${paymentRequests.length})`, icon: DollarSign }
               ].map(tab => (
@@ -2384,12 +2477,9 @@ export default function AdminPanel({
                   {tab.label}
                 </button>
               ))}
-            </div>
-          </div>
 
-          {/* Gruppo: Amministrazione & Impostazioni (Generiche) */}
-          <div className="overflow-x-auto pb-2 scrollbar-hide">
-            <div className="flex items-center gap-2 whitespace-nowrap">
+              <span className="h-5 w-px bg-stone-200 mx-1 shrink-0" />
+
               {[
                 { id: 'suppliers', label: `Fornitori (${suppliers.length})`, icon: ShieldCheck },
                 { id: 'settings', label: 'Impostazioni', icon: Sliders },
@@ -2401,7 +2491,7 @@ export default function AdminPanel({
                   className={`px-3 py-1.5 text-[10px] sm:text-[11px] font-bold rounded-full border cursor-pointer transition-all flex items-center gap-1.5 shrink-0 ${
                     activeTab === tab.id
                       ? 'bg-stone-800 text-white border-stone-800 shadow-sm'
-                      : 'bg-white text-stone-600 border-stone-200 hover:border-stone-400 hover:text-stone-800'
+                      : 'bg-stone-50 text-stone-600 border-stone-200 hover:border-stone-400 hover:text-stone-800'
                   }`}
                 >
                   <tab.icon className="w-3.5 h-3.5" />
@@ -2412,41 +2502,6 @@ export default function AdminPanel({
           </div>
         </div>
       </div>
-
-      {/* SELETTORE MATRIMONIO ATTIVO IN ALTO PER I TAB OPERATIVI */}
-      {activeTab !== 'weddings' && activeTab !== 'settings' && (
-        <div className="bg-amber-50/70 border-b border-amber-200/60 py-2.5">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-            <div className="flex items-center gap-2">
-              <span className="font-bold text-amber-950 uppercase tracking-wider text-[11px]">
-                Matrimonio in gestione:
-              </span>
-              <select
-                value={selectedWeddingId}
-                onChange={(e) => setSelectedWeddingId(e.target.value)}
-                className="px-3 py-1 bg-white border border-amber-300 rounded-lg text-xs font-bold text-stone-800 shadow-2xs focus:outline-none focus:ring-1 focus:ring-amber-900"
-              >
-                {weddings.map(w => (
-                  <option key={w.id} value={w.id}>
-                    {w.coupleNames} · Codice: {w.weddingCode} ({w.city})
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="flex items-center gap-3 text-neutral-600 text-[11px]">
-              <span>📍 {selectedWedding?.venue || 'Masseria'}, {selectedWedding?.city}</span>
-              <span>📅 {ensureItalianDateFormat(selectedWedding?.weddingDate)}</span>
-              <button
-                onClick={() => handleCopyLink(selectedWedding?.weddingCode || '')}
-                className="text-amber-900 font-bold hover:underline flex items-center gap-1"
-              >
-                <Copy className="w-3 h-3" /> Copia Link Portale
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* CONTENUTO PRINCIPALE */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-6">
@@ -3054,6 +3109,7 @@ export default function AdminPanel({
                         onClick={() => {
                           setSelectedWeddingId(w.id);
                           setActiveTab('couple_sheet');
+                          window.scrollTo({ top: 0, behavior: 'smooth' });
                         }}
                         className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-stone-900 hover:bg-stone-800 text-white text-[11px] font-bold transition-colors cursor-pointer"
                         title="Apri la Scheda Sposi completa: invitati, servizi attivati, orari e info"
@@ -3066,6 +3122,7 @@ export default function AdminPanel({
                         onClick={() => {
                           setSelectedWeddingId(w.id);
                           setActiveTab('hotels');
+                          window.scrollTo({ top: 0, behavior: 'smooth' });
                         }}
                         className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 text-[11px] font-bold transition-colors cursor-pointer"
                         title="Gestisci alloggi e servizi"

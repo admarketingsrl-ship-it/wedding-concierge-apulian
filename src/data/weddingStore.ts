@@ -738,6 +738,74 @@ export function mergeOnboardingDossierLists(
   return merged.sort((a, b) => (b.submittedAt || '').localeCompare(a.submittedAt || ''));
 }
 
+function getWeddingSortScore(w: WeddingData): { group: number; ts: number; code: string } {
+  const demoMatch = (w.id || '').match(/^wed-([1-8])$/);
+  if (demoMatch) {
+    return { group: 1, ts: -Number(demoMatch[1]), code: w.weddingCode || '' };
+  }
+  const tsMatch = (w.id || '').match(/(\d{13})/);
+  const tsFromId = tsMatch ? Number(tsMatch[1]) : 0;
+  const tsFromDossier = w.onboardingDossier?.submittedAt
+    ? Date.parse(w.onboardingDossier.submittedAt) || 0
+    : 0;
+  return {
+    group: 0,
+    ts: Math.max(tsFromId, tsFromDossier),
+    code: (w.weddingCode || w.id || '').toUpperCase()
+  };
+}
+
+/**
+ * Ordina i matrimoni in modo deterministico e stabile (custom/onboarding più recenti prima, poi demo wed-1..wed-8).
+ */
+export function sortWeddingsStable(list: WeddingData[]): WeddingData[] {
+  return [...list].sort((a, b) => {
+    const sa = getWeddingSortScore(a);
+    const sb = getWeddingSortScore(b);
+    if (sa.group !== sb.group) return sa.group - sb.group;
+    if (sb.ts !== sa.ts) return sb.ts - sa.ts;
+    return sa.code.localeCompare(sb.code);
+  });
+}
+
+/**
+ * Unisce una lista di matrimoni preservando la referenza precedente se non ci sono reali modifiche.
+ */
+export function mergeWeddingsIfChanged(
+  prev: WeddingData[],
+  incoming: WeddingData[],
+  deletedCodes: string[] = [],
+  authoritativeIncoming = false
+): WeddingData[] {
+  const deletedSet = new Set(deletedCodes.map(c => c.trim().toUpperCase()).filter(Boolean));
+  const isNotDeleted = (w: WeddingData) => {
+    const code = (w.weddingCode || '').trim().toUpperCase();
+    const id = (w.id || '').trim().toUpperCase();
+    return Boolean(code || id) && !deletedSet.has(code) && !deletedSet.has(id);
+  };
+
+  const cleanIncoming = incoming.filter(isNotDeleted);
+  const baseList = authoritativeIncoming
+    ? cleanIncoming
+    : [...cleanIncoming, ...prev.filter(isNotDeleted)];
+
+  const merged = sortWeddingsStable(deduplicateWeddingsByCode(baseList));
+
+  if (prev.length === merged.length) {
+    let allSame = true;
+    for (let i = 0; i < prev.length; i++) {
+      if (prev[i].id !== merged[i].id || prev[i].weddingCode !== merged[i].weddingCode) {
+        allSame = false;
+        break;
+      }
+    }
+    if (allSame && JSON.stringify(prev) === JSON.stringify(merged)) {
+      return prev;
+    }
+  }
+  return merged;
+}
+
 export const INITIAL_ADMIN_SETTINGS: AdminSettings = {
   // Dati Societari
   agencyName: 'Apulian Wedding Concierge',

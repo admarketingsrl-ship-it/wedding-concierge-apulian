@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
   saveWeddingToFirestore,
   ensureWeddingUnderFirestoreLimit,
@@ -78,7 +78,9 @@ import {
   INITIAL_ONBOARDING_DOSSIERS,
   extractOnboardingDossierFromWedding,
   deduplicateWeddingsByCode,
-  mergeOnboardingDossierLists
+  mergeOnboardingDossierLists,
+  mergeWeddingsIfChanged,
+  sortWeddingsStable
 } from './data/weddingStore';
 
 
@@ -127,13 +129,17 @@ export default function App() {
       if (stored) {
         const parsed = JSON.parse(stored);
         if (Array.isArray(parsed)) {
-          const clean = parsed
-            .filter(w => {
-              const code = (w.weddingCode || '').trim().toUpperCase();
-              const id = (w.id || '').trim();
-              return !deletedCodes.includes(code) && !deletedCodes.includes(id);
-            })
-            .map(w => ensureWeddingUnderFirestoreLimit(w));
+          const clean = sortWeddingsStable(
+            deduplicateWeddingsByCode(
+              parsed
+                .filter(w => {
+                  const code = (w.weddingCode || '').trim().toUpperCase();
+                  const id = (w.id || '').trim();
+                  return !deletedCodes.includes(code) && !deletedCodes.includes(id);
+                })
+                .map(w => ensureWeddingUnderFirestoreLimit(w))
+            )
+          );
           
           return clean;
         }
@@ -188,10 +194,14 @@ export default function App() {
   }, [wishRequests]);
 
   // Polling e sincronizzazione real-time tra ospite, cliente e agenzia (multi-device e cross-browser)
-  let isChatSyncInFlight = false;
+  const isChatSyncInFlightRef = useRef(false);
+  const isWishSyncInFlightRef = useRef(false);
+  const isWeddingSyncInFlightRef = useRef(false);
+  const firestoreWeddingsReadyRef = useRef(false);
+
   const syncChatWithBackend = async () => {
-    if (isChatSyncInFlight) return;
-    isChatSyncInFlight = true;
+    if (isChatSyncInFlightRef.current) return;
+    isChatSyncInFlightRef.current = true;
     try {
       const res = await fetch('/api/chat');
       if (res.ok && res.headers.get('content-type')?.includes('application/json')) {
@@ -199,13 +209,16 @@ export default function App() {
         if (data?.success && Array.isArray(data.messages)) {
           setChatMessages(prev => {
             const map = new Map<string, ChatMessage>();
-            // I messaggi dal server hanno la priorità
             data.messages.forEach((m: ChatMessage) => map.set(m.id, m));
-            // Aggiungi eventuali messaggi locali non ancora sincronizzati
             prev.forEach(m => {
               if (!map.has(m.id)) map.set(m.id, m);
             });
-            const merged = Array.from(map.values());
+            const merged = Array.from(map.values()).sort((a, b) =>
+              (a.timestamp || '').localeCompare(b.timestamp || '')
+            );
+            if (merged.length === prev.length && JSON.stringify(merged) === JSON.stringify(prev)) {
+              return prev;
+            }
             try {
               localStorage.setItem('apulian_chat_messages_v1', JSON.stringify(merged));
             } catch {}
@@ -216,14 +229,13 @@ export default function App() {
     } catch {
       // Fallback offline non bloccante
     } finally {
-      isChatSyncInFlight = false;
+      isChatSyncInFlightRef.current = false;
     }
   };
 
-  let isWishSyncInFlight = false;
   const syncWishesWithBackend = async () => {
-    if (isWishSyncInFlight) return;
-    isWishSyncInFlight = true;
+    if (isWishSyncInFlightRef.current) return;
+    isWishSyncInFlightRef.current = true;
     try {
       const res = await fetch('/api/wishes');
       if (res.ok && res.headers.get('content-type')?.includes('application/json')) {
@@ -238,6 +250,9 @@ export default function App() {
             const merged = Array.from(map.values()).sort((a, b) => 
               (b.createdAt || '').localeCompare(a.createdAt || '')
             );
+            if (merged.length === prev.length && JSON.stringify(merged) === JSON.stringify(prev)) {
+              return prev;
+            }
             try {
               localStorage.setItem('apulian_wish_requests_v1', JSON.stringify(merged));
             } catch {}
@@ -248,15 +263,14 @@ export default function App() {
     } catch {
       // Fallback offline non bloccante
     } finally {
-      isWishSyncInFlight = false;
+      isWishSyncInFlightRef.current = false;
     }
   };
 
-  // Polling e sincronizzazione automatica dei matrimoni dal backend (riceve istantaneamente i matrimoni da onboarding)
-  let isWeddingSyncInFlight = false;
+  // Sincronizzazione di backup con /api/weddings (senza sovrascrivere lo stato stabile di Firestore)
   const syncWeddingsWithBackend = async () => {
-    if (isWeddingSyncInFlight) return;
-    isWeddingSyncInFlight = true;
+    if (isWeddingSyncInFlightRef.current) return;
+    isWeddingSyncInFlightRef.current = true;
     try {
       const res = await fetch('/api/weddings');
       if (res.ok && res.headers.get('content-type')?.includes('application/json')) {
@@ -264,45 +278,35 @@ export default function App() {
         if (data?.success && Array.isArray(data.weddings)) {
           setWeddings(prev => {
             const deletedCodes = getDeletedCodes();
-            const map = new Map<string, WeddingData>();
-            // 1. Matrimoni già presenti in locale
-            prev.forEach(w => {
-              const code = (w.weddingCode || w.id || '').trim().toUpperCase();
-              if (code && !deletedCodes.includes(code) && !deletedCodes.includes(w.id)) {
-                map.set(code, w);
-              }
-            });
-            // 2. Matrimoni aggiornati e nuovi ricevuti dal server
-            let hasNew = false;
-            data.weddings.forEach((w: WeddingData) => {
-              const code = (w.weddingCode || w.id || '').trim().toUpperCase();
-              if (code && !deletedCodes.includes(code) && !deletedCodes.includes(w.id)) {
-                if (!map.has(code)) {
-                  map.set(code, w);
-                  hasNew = true;
-                } else {
-                  // Conserva campi locali integrando eventuali aggiornamenti del server
-                  const local = map.get(code)!;
-                  map.set(code, { ...w, ...local, id: local.id || w.id });
-                }
-              }
-            });
+            // Se Firestore è già attivo e contiene matrimoni, non re-inserire record obsoleti da file statici
+            const existingCodes = new Set(prev.map(w => (w.weddingCode || w.id || '').trim().toUpperCase()));
+            const serverItemsToMerge = firestoreWeddingsReadyRef.current
+              ? (data.weddings as WeddingData[]).filter(w => {
+                  const code = (w.weddingCode || w.id || '').trim().toUpperCase();
+                  const tsMatch = (w.id || '').match(/(\d{13})/);
+                  const isBrandNewFromServer = tsMatch && (Date.now() - Number(tsMatch[1])) < 120000;
+                  return isBrandNewFromServer && !existingCodes.has(code);
+                })
+              : (data.weddings as WeddingData[]);
 
-            const merged = deduplicateWeddingsByCode(Array.from(map.values()));
-            if (hasNew || merged.length !== prev.length) {
+            if (firestoreWeddingsReadyRef.current && serverItemsToMerge.length === 0) {
+              return prev;
+            }
+
+            const merged = mergeWeddingsIfChanged(prev, serverItemsToMerge, deletedCodes, false);
+            if (merged !== prev) {
               try {
                 localStorage.setItem(WEDDINGS_STORAGE_KEY, JSON.stringify(merged));
               } catch {}
-              return merged;
             }
-            return prev;
+            return merged;
           });
         }
       }
     } catch {
       // Fallback offline non bloccante
     } finally {
-      isWeddingSyncInFlight = false;
+      isWeddingSyncInFlightRef.current = false;
     }
   };
 
@@ -319,6 +323,9 @@ export default function App() {
           const merged = Array.from(map.values()).sort((a, b) => 
             (a.timestamp || '').localeCompare(b.timestamp || '')
           );
+          if (merged.length === prev.length && JSON.stringify(merged) === JSON.stringify(prev)) {
+            return prev;
+          }
           try {
             localStorage.setItem('apulian_chat_messages_v1', JSON.stringify(merged));
           } catch {}
@@ -329,34 +336,13 @@ export default function App() {
       console.warn('Errore sottoscrizione Firestore chat:', err);
     }
 
-    // 2. Fetch di backup iniziale dal server locale/Express
+    // 2. Fetch iniziale + polling calmo (Firestore Realtime gestisce gli aggiornamenti live dei matrimoni)
     syncChatWithBackend();
     syncWishesWithBackend();
     syncWeddingsWithBackend();
-    const interval = setInterval(syncChatWithBackend, 5000);
-    const wishInterval = setInterval(syncWishesWithBackend, 3000);
-    const weddingInterval = setInterval(syncWeddingsWithBackend, 4000);
-
-    // Canale real-time cross-tab BroadcastChannel per matrimoni
-    const weddingChannel = typeof window !== 'undefined' && 'BroadcastChannel' in window ? new BroadcastChannel('apulian_weddings_sync') : null;
-    if (weddingChannel) {
-      weddingChannel.onmessage = (event) => {
-        if (event.data?.weddings && Array.isArray(event.data.weddings)) {
-          setWeddings(event.data.weddings);
-        } else if (event.data?.wedding) {
-          const incoming: WeddingData = event.data.wedding;
-          setWeddings(prev => {
-            const code = (incoming.weddingCode || incoming.id || '').toUpperCase();
-            const filtered = prev.filter(w => (w.weddingCode || w.id || '').toUpperCase() !== code);
-            const next = [incoming, ...filtered];
-            try {
-              localStorage.setItem(WEDDINGS_STORAGE_KEY, JSON.stringify(next));
-            } catch {}
-            return next;
-          });
-        }
-      };
-    }
+    const interval = setInterval(syncChatWithBackend, 10000);
+    const wishInterval = setInterval(syncWishesWithBackend, 8000);
+    const weddingInterval = setInterval(syncWeddingsWithBackend, 60000);
 
     // Canale real-time cross-tab BroadcastChannel per la chat
     const chatChannel = typeof window !== 'undefined' && 'BroadcastChannel' in window ? new BroadcastChannel('apulian_chat_sync') : null;
@@ -447,7 +433,6 @@ export default function App() {
       window.removeEventListener('storage', handleStorage);
       if (chatChannel) chatChannel.close();
       if (wishChannel) wishChannel.close();
-      if (weddingChannel) weddingChannel.close();
     };
   }, []);
 
@@ -501,6 +486,9 @@ export default function App() {
         if (data?.success && Array.isArray(data.dossiers)) {
           setOnboardingDossiers(prev => {
             const merged = mergeOnboardingDossierLists(prev, data.dossiers, getDeletedDossierKeys());
+            if (merged.length === prev.length && JSON.stringify(merged) === JSON.stringify(prev)) {
+              return prev;
+            }
             try {
               localStorage.setItem('apulian_onboarding_dossiers_v1', JSON.stringify(merged));
             } catch {}
@@ -513,7 +501,7 @@ export default function App() {
 
   useEffect(() => {
     syncOnboardingWithBackend();
-    const interval = setInterval(syncOnboardingWithBackend, 15000);
+    const interval = setInterval(syncOnboardingWithBackend, 60000);
     return () => clearInterval(interval);
   }, []);
 
@@ -935,102 +923,90 @@ export default function App() {
     }
   };
 
-  // Sincronizzazione automatica e costante catalogo matrimoni da Firestore e backend (Multi-Device, Multi-User e Real-Time)
+  // Sincronizzazione automatica e costante catalogo matrimoni da Firestore (Multi-Device, Multi-User e Real-Time)
   useEffect(() => {
     let isMounted = true;
-
     let isWeddingsSyncInFlight = false;
+
     const syncWeddings = async () => {
       if (isWeddingsSyncInFlight) return;
       isWeddingsSyncInFlight = true;
       try {
-        // 1. Fetch da Firestore
-        try {
-          let firestoreWeddings = await fetchWeddingsFromFirestore();
-          const deletedCodes = getDeletedCodes();
-          firestoreWeddings = firestoreWeddings.filter(w => {
-            const code = (w.weddingCode || '').trim().toUpperCase();
-            const id = (w.id || '').trim();
-            return !deletedCodes.includes(code) && !deletedCodes.includes(id);
-          });
+        let firestoreWeddings = await fetchWeddingsFromFirestore();
+        const deletedCodes = getDeletedCodes();
+        firestoreWeddings = firestoreWeddings.filter(w => {
+          const code = (w.weddingCode || '').trim().toUpperCase();
+          const id = (w.id || '').trim();
+          return !deletedCodes.includes(code) && !deletedCodes.includes(id);
+        });
 
-          if (isMounted && firestoreWeddings && firestoreWeddings.length > 0) {
-            setWeddings(prev => {
-              const merged = deduplicateWeddingsByCode([...firestoreWeddings, ...prev.filter(w => {
-                const code = (w.weddingCode || '').trim().toUpperCase();
-                return code && !deletedCodes.includes(code) && !deletedCodes.includes(w.id);
-              })]);
+        if (isMounted && firestoreWeddings && firestoreWeddings.length > 0) {
+          firestoreWeddingsReadyRef.current = true;
+          setWeddings(prev => {
+            const merged = mergeWeddingsIfChanged(prev, firestoreWeddings, deletedCodes, true);
+            if (merged !== prev) {
               try {
                 localStorage.setItem(WEDDINGS_STORAGE_KEY, JSON.stringify(merged));
               } catch {}
-              return merged;
-            });
-          }
-        } catch (fErr) {
-          console.warn('Errore lettura matrimoni Firestore:', fErr);
+            }
+            return merged;
+          });
         }
-
-      } catch (err) {
-        console.error('Errore recupero matrimoni:', err);
+      } catch (fErr) {
+        console.warn('Errore lettura matrimoni Firestore:', fErr);
       } finally {
         isWeddingsSyncInFlight = false;
       }
     };
 
     syncWeddings();
-    // Polling calmo ogni 20 secondi (gli aggiornamenti istantanei avvengono via Firestore Realtime & BroadcastChannel)
-    const interval = setInterval(syncWeddings, 20000);
 
-    // Sottoscrizione Firestore Realtime
+    // Sottoscrizione Firestore Realtime (unica fonte live autorevole senza flicker)
     let unsubscribeFirestoreWeddings: (() => void) | null = null;
     try {
       unsubscribeFirestoreWeddings = subscribeToWeddingsFirestore((firestoreList) => {
-        if (!isMounted || !firestoreList) return;
+        if (!isMounted || !firestoreList || firestoreList.length === 0) return;
         const deletedCodes = getDeletedCodes();
-        const filteredList = firestoreList.filter(w => {
-          const code = (w.weddingCode || '').trim().toUpperCase();
-          const id = (w.id || '').trim();
-          return !deletedCodes.includes(code) && !deletedCodes.includes(id);
-        });
-        if (filteredList.length > 0 || firestoreList.length > 0) {
-          setWeddings(prev => {
-            const merged = deduplicateWeddingsByCode([...filteredList, ...prev.filter(w => {
-              const code = (w.weddingCode || '').trim().toUpperCase();
-              return code && !deletedCodes.includes(code) && !deletedCodes.includes(w.id);
-            })]);
+        firestoreWeddingsReadyRef.current = true;
+        setWeddings(prev => {
+          const merged = mergeWeddingsIfChanged(prev, firestoreList, deletedCodes, true);
+          if (merged !== prev) {
             try {
               localStorage.setItem(WEDDINGS_STORAGE_KEY, JSON.stringify(merged));
             } catch {}
-            return merged;
-          });
-        }
+          }
+          return merged;
+        });
       });
     } catch (err) {
       console.warn('Errore sottoscrizione Firestore matrimoni:', err);
     }
 
-    // Canale real-time cross-tab BroadcastChannel
+    // Canale real-time cross-tab BroadcastChannel unificato
     const channel = typeof window !== 'undefined' && 'BroadcastChannel' in window ? new BroadcastChannel('apulian_weddings_sync') : null;
     if (channel) {
       channel.onmessage = (event) => {
-        if (event.data?.type === 'ALL_SYNCED' || event.data?.type === 'FORCE_REFRESH') {
-          syncWeddings();
+        const deletedCodes = getDeletedCodes();
+        if (event.data?.weddings && Array.isArray(event.data.weddings)) {
+          setWeddings(prev => {
+            const merged = mergeWeddingsIfChanged(prev, event.data.weddings, deletedCodes, true);
+            if (merged !== prev) {
+              try {
+                localStorage.setItem(WEDDINGS_STORAGE_KEY, JSON.stringify(merged));
+              } catch {}
+            }
+            return merged;
+          });
         } else if (event.data?.wedding) {
           const incoming: WeddingData = event.data.wedding;
           setWeddings(prev => {
-            const cleanTarget = (incoming.weddingCode || incoming.id).trim().toUpperCase();
-            const idx = prev.findIndex(w => w.id === incoming.id || (w.weddingCode || '').trim().toUpperCase() === cleanTarget);
-            let next: WeddingData[];
-            if (idx >= 0) {
-              next = [...prev];
-              next[idx] = incoming;
-            } else {
-              next = [incoming, ...prev];
+            const merged = mergeWeddingsIfChanged(prev, [incoming], deletedCodes, false);
+            if (merged !== prev) {
+              try {
+                localStorage.setItem(WEDDINGS_STORAGE_KEY, JSON.stringify(merged));
+              } catch {}
             }
-            try {
-              localStorage.setItem(WEDDINGS_STORAGE_KEY, JSON.stringify(next));
-            } catch {}
-            return next;
+            return merged;
           });
         }
       };
@@ -1041,7 +1017,7 @@ export default function App() {
         try {
           const parsed = JSON.parse(e.newValue);
           if (Array.isArray(parsed) && parsed.length > 0) {
-            setWeddings(parsed);
+            setWeddings(prev => mergeWeddingsIfChanged(prev, parsed, getDeletedCodes(), true));
           }
         } catch {}
       }
@@ -1051,7 +1027,6 @@ export default function App() {
     return () => {
       isMounted = false;
       if (unsubscribeFirestoreWeddings) unsubscribeFirestoreWeddings();
-      clearInterval(interval);
       window.removeEventListener('storage', handleStorage);
       if (channel) channel.close();
     };
@@ -1169,16 +1144,21 @@ export default function App() {
     } catch {}
   };
 
-  // Aggiornamento catalogo matrimoni, salvataggio locale e sincronizzazione backend immediata
+  // Aggiornamento catalogo matrimoni, salvataggio locale e sincronizzazione mirata solo dei record modificati
   const handleUpdateWeddings = (updated: WeddingData[]) => {
-    setWeddings(updated);
+    const prevMap = new Map(weddings.map(w => [w.id, JSON.stringify(w)]));
+    const stableUpdated = sortWeddingsStable(deduplicateWeddingsByCode(updated));
+    setWeddings(stableUpdated);
     try {
-      localStorage.setItem(WEDDINGS_STORAGE_KEY, JSON.stringify(updated));
+      localStorage.setItem(WEDDINGS_STORAGE_KEY, JSON.stringify(stableUpdated));
     } catch {}
 
-    // Sincronizza su Firestore per persistenza real-time cloud
-    updated.forEach(w => {
-      saveWeddingToFirestore(w).catch(() => {});
+    // Salva su Firestore SOLO i matrimoni aggiunti o effettivamente modificati (evita tempeste onSnapshot)
+    stableUpdated.forEach(w => {
+      const prevJson = prevMap.get(w.id);
+      if (!prevJson || prevJson !== JSON.stringify(w)) {
+        saveWeddingToFirestore(w).catch(() => {});
+      }
     });
 
     // Sincronizza immediatamente sul server per renderlo visibile a tutti gli accessi
@@ -1186,14 +1166,14 @@ export default function App() {
       fetch('/api/weddings/sync', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ weddings: updated })
+        body: JSON.stringify({ weddings: stableUpdated })
       }).catch(() => {});
     } catch {}
 
     try {
       if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
         const bc = new BroadcastChannel('apulian_weddings_sync');
-        bc.postMessage({ type: 'ALL_SYNCED', weddings: updated });
+        bc.postMessage({ type: 'ALL_SYNCED', weddings: stableUpdated });
         bc.close();
       }
     } catch {}
