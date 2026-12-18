@@ -20,9 +20,15 @@ import {
   Calendar,
   Users,
   MapPin,
-  Send
+  Send,
+  Trash2,
+  X
 } from 'lucide-react';
-import { AdminSettings, CoupleOnboardingDossier } from '../data/weddingStore';
+import {
+  AdminSettings,
+  CoupleOnboardingDossier,
+  ONBOARDING_SERVICE_LABELS
+} from '../data/weddingStore';
 
 interface OnboardingInviteSettingsProps {
   settings: AdminSettings;
@@ -31,6 +37,8 @@ interface OnboardingInviteSettingsProps {
   onConvertDossierToWedding?: (dossier: CoupleOnboardingDossier) => void;
   onNavigateToWedding?: (weddingCode: string) => void;
   onOpenLandingPreview?: () => void;
+  onDeleteDossier?: (dossier: CoupleOnboardingDossier) => void;
+  onRefreshDossiers?: () => Promise<void> | void;
 }
 
 export default function OnboardingInviteSettings({
@@ -39,8 +47,13 @@ export default function OnboardingInviteSettings({
   onboardingDossiers = [],
   onConvertDossierToWedding,
   onNavigateToWedding,
-  onOpenLandingPreview
+  onOpenLandingPreview,
+  onDeleteDossier,
+  onRefreshDossiers
 }: OnboardingInviteSettingsProps) {
+  const [dossierFilter, setDossierFilter] = useState<'ALL' | 'NEW' | 'CONVERTED'>('ALL');
+  const [isRefreshingDossiers, setIsRefreshingDossiers] = useState<boolean>(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   // Input personalizzazione rapida per Valeria
   const [brideName, setBrideName] = useState<string>('Chiara');
   const [groomName, setGroomName] = useState<string>('Matteo');
@@ -523,7 +536,7 @@ Valeria · Apulian Wedding Concierge
 
       {/* 3. DOSSIER QUESTIONARI RICEVUTI DAGLI SPOSI */}
       <div className="bg-white rounded-3xl border border-stone-200 p-6 sm:p-8 shadow-2xs space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-stone-100 pb-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-stone-100 pb-4">
           <div>
             <span className="text-xs font-bold uppercase tracking-wider text-amber-800">
               Cruscotto Onboarding
@@ -532,114 +545,239 @@ Valeria · Apulian Wedding Concierge
               <Users className="w-4 h-4 text-amber-800" />
               <span>Dossier Sposi Ricevuti dalla Landing Page ({onboardingDossiers.length})</span>
             </h4>
+            <span className="text-xs text-stone-500 block mt-0.5">
+              Tutte le schede inviate dalle coppie sulla landing page sono sincronizzate in tempo reale dal cloud.
+            </span>
           </div>
-          <span className="text-xs text-stone-500">
-            I dati inseriti dagli sposi compaiono qui in tempo reale per la creazione del matrimonio.
-          </span>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {(['ALL', 'CONVERTED', 'NEW'] as const).map(f => {
+              const count =
+                f === 'ALL'
+                  ? onboardingDossiers.length
+                  : f === 'CONVERTED'
+                  ? onboardingDossiers.filter(d => d.status === 'CONVERTED' || Boolean(d.convertedWeddingCode)).length
+                  : onboardingDossiers.filter(d => d.status !== 'CONVERTED' && !d.convertedWeddingCode).length;
+              const label = f === 'ALL' ? 'Tutti' : f === 'CONVERTED' ? 'Matrimoni Attivi' : 'Nuovi';
+              return (
+                <button
+                  key={f}
+                  type="button"
+                  onClick={() => setDossierFilter(f)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                    dossierFilter === f
+                      ? 'bg-stone-900 text-white shadow-2xs'
+                      : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
+                  }`}
+                >
+                  {label} ({count})
+                </button>
+              );
+            })}
+
+            {onRefreshDossiers && (
+              <button
+                type="button"
+                onClick={async () => {
+                  setIsRefreshingDossiers(true);
+                  try {
+                    await onRefreshDossiers();
+                  } finally {
+                    setIsRefreshingDossiers(false);
+                  }
+                }}
+                disabled={isRefreshingDossiers}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-stone-300 bg-white hover:bg-stone-50 text-stone-700 text-xs font-semibold transition-all cursor-pointer disabled:opacity-60"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 text-amber-800 ${isRefreshingDossiers ? 'animate-spin' : ''}`} />
+                <span>Aggiorna</span>
+              </button>
+            )}
+          </div>
         </div>
 
-        {onboardingDossiers.length === 0 ? (
-          <div className="p-8 text-center bg-stone-50 rounded-2xl border border-stone-200 text-stone-500 text-xs space-y-1">
-            <Info className="w-5 h-5 text-stone-400 mx-auto" />
-            <div className="font-semibold text-stone-700">Nessun questionario ricevuto finora</div>
-            <p>Quando invii il link agli sposi e loro lo compilano, vedrai comparire qui il loro dossier completo.</p>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {onboardingDossiers.map(dossier => (
-              <div
-                key={dossier.id}
-                className="p-5 rounded-2xl border border-stone-200 bg-[#FAF8F5] space-y-3 shadow-2xs"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-amber-800">
-                      {dossier.status === 'NEW' ? 'Nuovo Dossier' : dossier.status === 'CONVERTED' ? 'Matrimonio Creato' : 'Revisionato'}
-                    </span>
-                    <h5 className="text-base font-bold font-serif-luxury text-stone-900">
-                      {dossier.brideName} &amp; {dossier.groomName}
-                    </h5>
-                  </div>
-                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                    dossier.status === 'NEW'
-                      ? 'bg-amber-100 text-amber-900 border border-amber-300'
-                      : dossier.status === 'CONVERTED'
-                      ? 'bg-emerald-100 text-emerald-900 border border-emerald-300'
-                      : 'bg-stone-200 text-stone-800'
-                  }`}>
-                    {dossier.status}
-                  </span>
+        {(() => {
+          const filteredDossiers = onboardingDossiers.filter(d => {
+            if (dossierFilter === 'CONVERTED') return d.status === 'CONVERTED' || Boolean(d.convertedWeddingCode);
+            if (dossierFilter === 'NEW') return d.status !== 'CONVERTED' && !d.convertedWeddingCode;
+            return true;
+          });
+
+          if (filteredDossiers.length === 0) {
+            return (
+              <div className="p-8 text-center bg-stone-50 rounded-2xl border border-stone-200 text-stone-500 text-xs space-y-1">
+                <Info className="w-5 h-5 text-stone-400 mx-auto" />
+                <div className="font-semibold text-stone-700">
+                  {onboardingDossiers.length === 0
+                    ? 'Nessun questionario ricevuto finora'
+                    : 'Nessun dossier presente in questo filtro'}
                 </div>
-
-                <div className="grid grid-cols-2 gap-2 text-xs text-stone-600">
-                  <div className="flex items-center gap-1.5">
-                    <Calendar className="w-3.5 h-3.5 text-stone-400" />
-                    <span>{dossier.weddingDate || 'Data da definire'}</span>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <Users className="w-3.5 h-3.5 text-stone-400" />
-                    <span>{dossier.estimatedGuestsCount} invitati ({dossier.outOfTownGuestsCount} da fuori)</span>
-                  </div>
-                  <div className="flex items-center gap-1.5 col-span-2">
-                    <MapPin className="w-3.5 h-3.5 text-stone-400 shrink-0" />
-                    <span className="truncate">{dossier.venueLocation || 'Location Puglia'}</span>
-                  </div>
-                  <div className="flex items-center gap-1.5 col-span-2">
-                    <Phone className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                    <span>{dossier.phoneWhatsapp} ({dossier.coupleEmail})</span>
-                  </div>
-                </div>
-
-                {dossier.specialNotesForValeria && (
-                  <p className="text-[11px] text-stone-500 italic bg-white p-2 rounded-xl border border-stone-200/80">
-                    "{dossier.specialNotesForValeria}"
-                  </p>
-                )}
-
-                {dossier.convertedWeddingCode ? (
-                  <div className="pt-3 border-t border-stone-200/80 space-y-2.5">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5 text-emerald-800 text-xs font-bold">
-                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                        <span>Matrimonio attivo: <strong className="font-mono bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">{dossier.convertedWeddingCode}</strong></span>
-                      </div>
-                      {onNavigateToWedding && (
-                        <button
-                          type="button"
-                          onClick={() => onNavigateToWedding(dossier.convertedWeddingCode!)}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold transition-all cursor-pointer shadow-xs"
-                        >
-                          <span>Vai alla Scheda Matrimonio</span>
-                          <ArrowRight className="w-3.5 h-3.5 text-amber-300" />
-                        </button>
-                      )}
-                    </div>
-                    <div className="p-2.5 rounded-xl bg-white border border-stone-200 text-[11px] text-stone-600 space-y-0.5">
-                      <div><strong>Codice Matrimonio:</strong> <span className="font-mono font-bold text-stone-900">{dossier.convertedWeddingCode}</span></div>
-                      <div><strong>Email Sposa:</strong> {dossier.coupleEmail} | <strong>Password:</strong> <span className="font-mono font-bold text-stone-900">Sposi2026!</span></div>
-                    </div>
-                  </div>
-                ) : (
-                  onConvertDossierToWedding && (
-                    <div className="pt-3 border-t border-stone-200/80 flex items-center justify-between gap-2">
-                      <span className="text-[11px] text-stone-500">
-                        Kickoff: {dossier.kickoffCallChannel || 'WhatsApp'} ({dossier.kickoffCallTime || 'Pomeriggio'})
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => onConvertDossierToWedding(dossier)}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-900 hover:bg-amber-950 text-white text-xs font-bold transition-all cursor-pointer shadow-xs hover:scale-[1.02]"
-                      >
-                        <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-                        <span>Crea Matrimonio dal Dossier</span>
-                      </button>
-                    </div>
-                  )
-                )}
+                <p>
+                  Quando invii il link agli sposi e loro lo compilano, vedrai comparire qui il loro dossier completo.
+                </p>
               </div>
-            ))}
-          </div>
-        )}
+            );
+          }
+
+          return (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {filteredDossiers.map(dossier => {
+                const isConverted = dossier.status === 'CONVERTED' || Boolean(dossier.convertedWeddingCode);
+                const formattedSubmitted = dossier.submittedAt
+                  ? (() => {
+                      const dt = new Date(dossier.submittedAt);
+                      return isNaN(dt.getTime())
+                        ? ''
+                        : dt.toLocaleDateString('it-IT', { day: '2-digit', month: 'short', year: 'numeric' });
+                    })()
+                  : '';
+
+                return (
+                  <div
+                    key={dossier.id}
+                    className="p-5 rounded-2xl border border-stone-200 bg-[#FAF8F5] space-y-3 shadow-2xs"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-amber-800">
+                          {isConverted ? 'Matrimonio Creato' : 'Nuovo Dossier'}
+                          {formattedSubmitted ? ` · ${formattedSubmitted}` : ''}
+                        </span>
+                        <h5 className="text-base font-bold font-serif-luxury text-stone-900">
+                          {dossier.brideName} &amp; {dossier.groomName}
+                        </h5>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          isConverted
+                            ? 'bg-emerald-100 text-emerald-900 border border-emerald-300'
+                            : 'bg-amber-100 text-amber-900 border border-amber-300'
+                        }`}>
+                          {isConverted ? 'ATTIVO' : 'NUOVO'}
+                        </span>
+
+                        {onDeleteDossier && (
+                          confirmDeleteId === dossier.id ? (
+                            <div className="flex items-center gap-1 bg-rose-50 border border-rose-200 rounded-lg px-1.5 py-0.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onDeleteDossier(dossier);
+                                  setConfirmDeleteId(null);
+                                }}
+                                className="text-[10px] font-bold text-rose-700 hover:underline cursor-pointer"
+                              >
+                                Elimina
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteId(null)}
+                                className="text-stone-400 hover:text-stone-700 cursor-pointer"
+                                aria-label="Annulla eliminazione"
+                              >
+                                <X className="w-3 h-3" />
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(dossier.id)}
+                              title="Rimuovi dossier dal cruscotto"
+                              className="p-1 rounded-lg text-stone-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 text-xs text-stone-600">
+                      <div className="flex items-center gap-1.5">
+                        <Calendar className="w-3.5 h-3.5 text-stone-400 shrink-0" />
+                        <span>{dossier.weddingDate || 'Data da definire'}</span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <Users className="w-3.5 h-3.5 text-stone-400 shrink-0" />
+                        <span>{dossier.estimatedGuestsCount || 80} invitati ({dossier.outOfTownGuestsCount || 0} da fuori)</span>
+                      </div>
+                      <div className="flex items-center gap-1.5 col-span-2">
+                        <MapPin className="w-3.5 h-3.5 text-stone-400 shrink-0" />
+                        <span className="truncate">{dossier.venueLocation || 'Location Puglia'}</span>
+                      </div>
+                      <div className="flex items-center gap-1.5 col-span-2">
+                        <Phone className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span className="truncate">{dossier.phoneWhatsapp || '—'} ({dossier.coupleEmail || '—'})</span>
+                      </div>
+                    </div>
+
+                    {dossier.requestedServices && dossier.requestedServices.length > 0 && (
+                      <div className="flex flex-wrap gap-1">
+                        {dossier.requestedServices.slice(0, 4).map(srv => (
+                          <span key={srv} className="px-2 py-0.5 rounded-md bg-white border border-stone-200 text-[10px] font-medium text-stone-700">
+                            {ONBOARDING_SERVICE_LABELS[srv] || srv}
+                          </span>
+                        ))}
+                        {dossier.requestedServices.length > 4 && (
+                          <span className="px-2 py-0.5 rounded-md bg-stone-200/70 text-[10px] font-semibold text-stone-700">
+                            +{dossier.requestedServices.length - 4} altri
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    {dossier.specialNotesForValeria && (
+                      <p className="text-[11px] text-stone-500 italic bg-white p-2 rounded-xl border border-stone-200/80">
+                        &ldquo;{dossier.specialNotesForValeria}&rdquo;
+                      </p>
+                    )}
+
+                    {dossier.convertedWeddingCode ? (
+                      <div className="pt-3 border-t border-stone-200/80 space-y-2.5">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 text-emerald-800 text-xs font-bold">
+                            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                            <span>Matrimonio attivo: <strong className="font-mono bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">{dossier.convertedWeddingCode}</strong></span>
+                          </div>
+                          {onNavigateToWedding && (
+                            <button
+                              type="button"
+                              onClick={() => onNavigateToWedding(dossier.convertedWeddingCode!)}
+                              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold transition-all cursor-pointer shadow-xs"
+                            >
+                              <span>Vai alla Scheda Sposi</span>
+                              <ArrowRight className="w-3.5 h-3.5 text-amber-300" />
+                            </button>
+                          )}
+                        </div>
+                        <div className="p-2.5 rounded-xl bg-white border border-stone-200 text-[11px] text-stone-600 space-y-0.5">
+                          <div><strong>Codice Matrimonio:</strong> <span className="font-mono font-bold text-stone-900">{dossier.convertedWeddingCode}</span></div>
+                          <div><strong>Email Sposa:</strong> {dossier.coupleEmail || '—'} | <strong>Password:</strong> <span className="font-mono font-bold text-stone-900">Sposi2026!</span></div>
+                        </div>
+                      </div>
+                    ) : (
+                      onConvertDossierToWedding && (
+                        <div className="pt-3 border-t border-stone-200/80 flex items-center justify-between gap-2">
+                          <span className="text-[11px] text-stone-500">
+                            Kickoff: {dossier.kickoffCallChannel || 'WhatsApp'} ({dossier.kickoffCallTime || 'Pomeriggio'})
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => onConvertDossierToWedding(dossier)}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-900 hover:bg-amber-950 text-white text-xs font-bold transition-all cursor-pointer shadow-xs hover:scale-[1.02]"
+                          >
+                            <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                            <span>Crea Matrimonio dal Dossier</span>
+                          </button>
+                        </div>
+                      )
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          );
+        })()}
       </div>
 
     </div>

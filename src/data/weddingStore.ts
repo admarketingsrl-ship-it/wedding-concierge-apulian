@@ -491,6 +491,253 @@ export interface WeddingData {
   onboardingDossier?: CoupleOnboardingDossier;
 }
 
+const KNOWN_SEEDED_DEMO_IDS = new Set([
+  'wed-1', 'wed-2', 'wed-3', 'wed-4', 'wed-5', 'wed-6', 'wed-7', 'wed-8'
+]);
+
+/**
+ * Estrae o ricostruisce il dossier di onboarding associato a un matrimonio
+ * (supporta sia matrimoni con campo onboardingDossier nativo sia matrimoni storici salvati su Firestore prima dell'aggiunta del campo).
+ */
+export function extractOnboardingDossierFromWedding(w: WeddingData): CoupleOnboardingDossier | null {
+  if (!w) return null;
+  if (w.onboardingDossier && (w.onboardingDossier.brideName || w.onboardingDossier.groomName || w.onboardingDossier.id)) {
+    return {
+      ...w.onboardingDossier,
+      status: w.onboardingDossier.status || 'CONVERTED',
+      convertedWeddingCode: w.onboardingDossier.convertedWeddingCode || w.weddingCode
+    };
+  }
+
+  const isSeededAgencyDemo = KNOWN_SEEDED_DEMO_IDS.has((w.id || '').trim());
+  if (isSeededAgencyDemo) return null;
+
+  const hasOnboardingSignal =
+    w.couplePassword === 'Sposi2026!' ||
+    (w.id || '').startsWith('wed-onboarding-') ||
+    (w.story || '').includes('Invitati previsti:') ||
+    (w.notifications || []).some(
+      n =>
+        /onboarding|questionario/i.test(n.title || '') ||
+        /compilato da/i.test(n.description || '')
+    );
+
+  if (!hasOnboardingSignal) return null;
+
+  const nameParts = (w.coupleNames || '').split('&').map(s => s.trim()).filter(Boolean);
+  const brideName = nameParts[0] || w.coupleNames || 'Sposa';
+  const groomName = nameParts.slice(1).join(' & ') || '';
+
+  let submittedAt = new Date().toISOString();
+  const tsMatch = (w.id || '').match(/(\d{13})/);
+  if (tsMatch) {
+    const ms = Number(tsMatch[1]);
+    if (ms > 1577836800000 && ms < 2208988800000) {
+      submittedAt = new Date(ms).toISOString();
+    }
+  } else if (w.weddingDate) {
+    submittedAt = `${w.weddingDate}T12:00:00.000Z`;
+  }
+
+  const estMatch = (w.story || '').match(/Invitati previsti:\s*(\d+)/i);
+  const estimatedGuestsCount = estMatch ? Number(estMatch[1]) : (w.guests?.length || 80);
+  const outMatch = (w.story || '').match(/(\d+)\s*da fuori/i);
+  const outOfTownGuestsCount = outMatch ? Number(outMatch[1]) : Math.round(estimatedGuestsCount * 0.7);
+
+  let mainArrivalHubs: string[] = ['Aeroporto di Bari Karol Wojtyla (BRI)'];
+  const logisticsCard = (w.secondaryInfo || []).find(s =>
+    s.category === 'logistics' || /logistica|transfer/i.test(s.title || '')
+  );
+  if (logisticsCard?.content) {
+    const hubsMatch = logisticsCard.content.match(/Aeroporti consigliati:\s*([^.]+?)(?:\.\s*(?:Valeria|Assistenza)|$)/i);
+    if (hubsMatch && hubsMatch[1]) {
+      const parsedHubs = hubsMatch[1]
+        .split(',')
+        .map(s => s.trim())
+        .filter(Boolean);
+      if (parsedHubs.length > 0) mainArrivalHubs = parsedHubs;
+    }
+  }
+
+  let specialNotesForValeria = '';
+  const noteMatch = (w.story || '').match(/Note(?: coppia)?:\s*([^.]+)/i);
+  if (noteMatch && noteMatch[1] && !/nessuna nota/i.test(noteMatch[1])) {
+    specialNotesForValeria = noteMatch[1].trim();
+  }
+
+  const progCard = (w.secondaryInfo || []).find(s =>
+    /programma|eventi collaterali/i.test(s.title || '')
+  );
+
+  return {
+    id: `onboard-${(w.weddingCode || w.id).replace(/[^a-zA-Z0-9_-]/g, '')}`,
+    submittedAt,
+    status: 'CONVERTED',
+    convertedWeddingCode: w.weddingCode,
+    brideName,
+    groomName,
+    coupleEmail: w.coupleEmail || '',
+    phoneWhatsapp: w.couplePhone || '',
+    residenceCityCountry: w.city || 'Italia',
+    preferredLanguage: 'it',
+    weddingDate: w.weddingDate || '',
+    eventDuration: 'MULTIDAY_3PLUS',
+    datesDetails: progCard?.content || '',
+    venueLocation: w.venue || '',
+    ceremonyTypeAndLocation: w.schedule?.[0]?.location || '',
+    weddingPlannerName: '',
+    estimatedGuestsCount,
+    outOfTownGuestsCount,
+    mainArrivalHubs,
+    hotelAssistanceNeeded: 'YES',
+    shuttleWeddingDayNeeded: 'YES',
+    airportTransfersNeeded: 'YES',
+    requestedServices: [
+      'GUEST_CONCIERGE_CHAT',
+      'WEB_APP_PORTAL',
+      'HOTEL_ROOM_BLOCKS',
+      'WEDDING_SHUTTLES',
+      'AIRPORT_NCC'
+    ],
+    requestedExperiences: [],
+    desiredVibe: '',
+    specialNotesForValeria,
+    kickoffCallChannel: 'WHATSAPP',
+    kickoffCallTime: 'AFTERNOON'
+  };
+}
+
+/**
+ * Deduplica una lista di matrimoni per codice matrimonio preservando il record più completo.
+ */
+export function deduplicateWeddingsByCode(list: WeddingData[]): WeddingData[] {
+  const map = new Map<string, WeddingData>();
+  list.forEach(w => {
+    if (!w) return;
+    const key = (w.weddingCode || w.id || '').trim().toUpperCase();
+    if (!key) return;
+    const existing = map.get(key);
+    if (!existing) {
+      map.set(key, w);
+      return;
+    }
+    const existingScore =
+      (existing.onboardingDossier ? 100 : 0) +
+      (existing.guests?.length || 0) * 5 +
+      (existing.hotels?.length || 0) * 2 +
+      (existing.notifications?.length || 0);
+    const incomingScore =
+      (w.onboardingDossier ? 100 : 0) +
+      (w.guests?.length || 0) * 5 +
+      (w.hotels?.length || 0) * 2 +
+      (w.notifications?.length || 0);
+
+    const primary = incomingScore > existingScore ? w : existing;
+    const secondary = primary === w ? existing : w;
+    map.set(key, {
+      ...secondary,
+      ...primary,
+      onboardingDossier: primary.onboardingDossier || secondary.onboardingDossier,
+      guests: (primary.guests?.length || 0) >= (secondary.guests?.length || 0) ? primary.guests : secondary.guests,
+      notifications: (primary.notifications?.length || 0) >= (secondary.notifications?.length || 0)
+        ? primary.notifications
+        : secondary.notifications
+    });
+  });
+  return Array.from(map.values());
+}
+
+const DOSSIER_STATUS_RANK: Record<CoupleOnboardingDossier['status'], number> = {
+  NEW: 1,
+  REVIEWED: 2,
+  CONVERTED: 3
+};
+
+/**
+ * Unisce e deduplica dossier di onboarding preservando sempre stato CONVERTED, codice matrimonio e dati più ricchi.
+ */
+export function mergeOnboardingDossierLists(
+  base: CoupleOnboardingDossier[],
+  incoming: CoupleOnboardingDossier[],
+  deletedIdsOrCodes: string[] = []
+): CoupleOnboardingDossier[] {
+  const deletedSet = new Set(deletedIdsOrCodes.map(x => x.trim().toUpperCase()).filter(Boolean));
+  const merged: CoupleOnboardingDossier[] = [];
+
+  const isDeleted = (d: CoupleOnboardingDossier) => {
+    const idU = (d.id || '').trim().toUpperCase();
+    const codeU = (d.convertedWeddingCode || '').trim().toUpperCase();
+    return (idU && deletedSet.has(idU)) || (codeU && deletedSet.has(codeU));
+  };
+
+  const findMatchIdx = (d: CoupleOnboardingDossier): number => {
+    const codeU = (d.convertedWeddingCode || '').trim().toUpperCase();
+    const idU = (d.id || '').trim().toUpperCase();
+    const pair = `${(d.brideName || '').trim().toLowerCase()}|${(d.groomName || '').trim().toLowerCase()}`;
+    const email = (d.coupleEmail || '').trim().toLowerCase();
+
+    return merged.findIndex(m => {
+      const mCode = (m.convertedWeddingCode || '').trim().toUpperCase();
+      const mId = (m.id || '').trim().toUpperCase();
+      if (codeU && mCode && codeU === mCode) return true;
+      if (idU && mId && idU === mId) return true;
+      const mPair = `${(m.brideName || '').trim().toLowerCase()}|${(m.groomName || '').trim().toLowerCase()}`;
+      const mEmail = (m.coupleEmail || '').trim().toLowerCase();
+      if (pair !== '|' && pair === mPair && (!email || !mEmail || email === mEmail)) return true;
+      return false;
+    });
+  };
+
+  const mergePair = (a: CoupleOnboardingDossier, b: CoupleOnboardingDossier): CoupleOnboardingDossier => {
+    const aRank = DOSSIER_STATUS_RANK[a.status] || 0;
+    const bRank = DOSSIER_STATUS_RANK[b.status] || 0;
+    const primary = bRank > aRank ? b : a;
+    const secondary = primary === b ? a : b;
+
+    const pickStr = (p?: string, s?: string) => (p && p.trim() ? p : s || '');
+    const pickArr = (p?: string[], s?: string[]) => (p && p.length > 0 ? p : s || []);
+
+    return {
+      ...secondary,
+      ...primary,
+      id: (primary.id && !primary.id.startsWith('onboard-from-')) ? primary.id : (secondary.id || primary.id),
+      submittedAt: secondary.submittedAt && primary.submittedAt
+        ? (secondary.submittedAt < primary.submittedAt ? secondary.submittedAt : primary.submittedAt)
+        : (primary.submittedAt || secondary.submittedAt),
+      status: bRank >= aRank ? b.status : a.status,
+      convertedWeddingCode: primary.convertedWeddingCode || secondary.convertedWeddingCode,
+      coupleEmail: pickStr(primary.coupleEmail, secondary.coupleEmail),
+      phoneWhatsapp: pickStr(primary.phoneWhatsapp, secondary.phoneWhatsapp),
+      residenceCityCountry: pickStr(primary.residenceCityCountry, secondary.residenceCityCountry),
+      weddingDate: pickStr(primary.weddingDate, secondary.weddingDate),
+      datesDetails: pickStr(primary.datesDetails, secondary.datesDetails),
+      venueLocation: pickStr(primary.venueLocation, secondary.venueLocation),
+      ceremonyTypeAndLocation: pickStr(primary.ceremonyTypeAndLocation, secondary.ceremonyTypeAndLocation),
+      weddingPlannerName: pickStr(primary.weddingPlannerName, secondary.weddingPlannerName),
+      estimatedGuestsCount: primary.estimatedGuestsCount || secondary.estimatedGuestsCount || 80,
+      outOfTownGuestsCount: primary.outOfTownGuestsCount || secondary.outOfTownGuestsCount || 0,
+      mainArrivalHubs: pickArr(primary.mainArrivalHubs, secondary.mainArrivalHubs),
+      requestedServices: pickArr(primary.requestedServices, secondary.requestedServices),
+      requestedExperiences: pickArr(primary.requestedExperiences, secondary.requestedExperiences),
+      desiredVibe: pickStr(primary.desiredVibe, secondary.desiredVibe),
+      specialNotesForValeria: pickStr(primary.specialNotesForValeria, secondary.specialNotesForValeria)
+    };
+  };
+
+  [...base, ...incoming].forEach(d => {
+    if (!d || (!d.brideName && !d.groomName && !d.id)) return;
+    if (isDeleted(d)) return;
+    const idx = findMatchIdx(d);
+    if (idx >= 0) {
+      merged[idx] = mergePair(merged[idx], d);
+    } else {
+      merged.push(d);
+    }
+  });
+
+  return merged.sort((a, b) => (b.submittedAt || '').localeCompare(a.submittedAt || ''));
+}
+
 export const INITIAL_ADMIN_SETTINGS: AdminSettings = {
   // Dati Societari
   agencyName: 'Apulian Wedding Concierge',

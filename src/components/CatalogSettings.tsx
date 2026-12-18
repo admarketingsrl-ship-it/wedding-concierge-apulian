@@ -10,6 +10,8 @@ export interface CatalogSettingsProps {
   onConvertDossierToWedding?: (dossier: CoupleOnboardingDossier) => void;
   onNavigateToWedding?: (weddingCode: string) => void;
   onOpenLandingPreview?: () => void;
+  onDeleteOnboardingDossier?: (dossier: CoupleOnboardingDossier) => void;
+  onRefreshOnboarding?: () => Promise<void> | void;
 }
 
 export default function CatalogSettings({ 
@@ -18,7 +20,9 @@ export default function CatalogSettings({
   onboardingDossiers = [],
   onConvertDossierToWedding,
   onNavigateToWedding,
-  onOpenLandingPreview
+  onOpenLandingPreview,
+  onDeleteOnboardingDossier,
+  onRefreshOnboarding
 }: CatalogSettingsProps) {
   const [activeTab, setActiveTab] = useState<'invite' | 'catalog'>('invite');
   const [newExpCat, setNewExpCat] = useState('');
@@ -85,6 +89,8 @@ export default function CatalogSettings({
           onConvertDossierToWedding={onConvertDossierToWedding}
           onNavigateToWedding={onNavigateToWedding}
           onOpenLandingPreview={onOpenLandingPreview}
+          onDeleteDossier={onDeleteOnboardingDossier}
+          onRefreshDossiers={onRefreshOnboarding}
         />
       )}
 

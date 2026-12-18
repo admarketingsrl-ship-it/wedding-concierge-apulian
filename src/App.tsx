@@ -75,7 +75,10 @@ import {
   HotelItem,
   WeddingAlertNotification,
   CoupleOnboardingDossier,
-  INITIAL_ONBOARDING_DOSSIERS
+  INITIAL_ONBOARDING_DOSSIERS,
+  extractOnboardingDossierFromWedding,
+  deduplicateWeddingsByCode,
+  mergeOnboardingDossierLists
 } from './data/weddingStore';
 
 
@@ -89,12 +92,22 @@ export const SESSION_STORAGE_KEY = 'apulian_concierge_session_v1';
 export default function App() {
   // Storage key per catalogo matrimoni (v5 pulita con gli 8 matrimoni ufficiali dell'agenzia)
   const WEDDINGS_STORAGE_KEY = 'apulian_weddings_data_v5';
+  const DELETED_DOSSIERS_KEY = 'apulian_deleted_onboarding_dossiers_v1';
 
   const getDeletedCodes = (): string[] => {
     try {
       return JSON.parse(localStorage.getItem('apulian_deleted_wedding_codes') || '[]');
     } catch {
       return [];
+    }
+  };
+
+  const getDeletedDossierKeys = (): string[] => {
+    try {
+      const deletedDossiers: string[] = JSON.parse(localStorage.getItem(DELETED_DOSSIERS_KEY) || '[]');
+      return [...getDeletedCodes(), ...deletedDossiers];
+    } catch {
+      return getDeletedCodes();
     }
   };
 
@@ -275,15 +288,13 @@ export default function App() {
               }
             });
 
-            const merged = Array.from(map.values());
+            const merged = deduplicateWeddingsByCode(Array.from(map.values()));
             if (hasNew || merged.length !== prev.length) {
               try {
                 localStorage.setItem(WEDDINGS_STORAGE_KEY, JSON.stringify(merged));
               } catch {}
-              mergeOnboardingDossiersFromWeddings(merged);
               return merged;
             }
-            mergeOnboardingDossiersFromWeddings(merged);
             return prev;
           });
         }
@@ -466,10 +477,12 @@ export default function App() {
       const stored = localStorage.getItem('apulian_onboarding_dossiers_v1');
       if (stored) {
         const parsed = JSON.parse(stored);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return mergeOnboardingDossierLists(parsed, [], getDeletedDossierKeys());
+        }
       }
     } catch {}
-    return INITIAL_ONBOARDING_DOSSIERS;
+    return mergeOnboardingDossierLists(INITIAL_ONBOARDING_DOSSIERS, [], getDeletedDossierKeys());
   });
 
   // Sincronizzazione permanente locale dei dossier onboarding
@@ -487,14 +500,7 @@ export default function App() {
         const data = await res.json();
         if (data?.success && Array.isArray(data.dossiers)) {
           setOnboardingDossiers(prev => {
-            const map = new Map<string, CoupleOnboardingDossier>();
-            data.dossiers.forEach((d: CoupleOnboardingDossier) => map.set(d.id, d));
-            prev.forEach(d => {
-              if (!map.has(d.id)) map.set(d.id, d);
-            });
-            const merged = Array.from(map.values()).sort((a, b) => 
-              (b.submittedAt || '').localeCompare(a.submittedAt || '')
-            );
+            const merged = mergeOnboardingDossierLists(prev, data.dossiers, getDeletedDossierKeys());
             try {
               localStorage.setItem('apulian_onboarding_dossiers_v1', JSON.stringify(merged));
             } catch {}
@@ -512,13 +518,14 @@ export default function App() {
   }, []);
 
   const handleUpdateOnboardingDossiers = (updated: CoupleOnboardingDossier[]) => {
-    setOnboardingDossiers(updated);
+    const clean = mergeOnboardingDossierLists(updated, [], getDeletedDossierKeys());
+    setOnboardingDossiers(clean);
     try {
-      localStorage.setItem('apulian_onboarding_dossiers_v1', JSON.stringify(updated));
+      localStorage.setItem('apulian_onboarding_dossiers_v1', JSON.stringify(clean));
     } catch {}
 
     // Sincronizza lo stato di ogni dossier aggiornato sul server Express
-    updated.forEach(d => {
+    clean.forEach(d => {
       fetch(`/api/onboarding/${d.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -527,53 +534,60 @@ export default function App() {
     });
   };
 
-  // Estrae e unisce eventuali dossier onboarding incorporati nei matrimoni (es. salvati su Firestore da altri dispositivi)
-  const mergeOnboardingDossiersFromWeddings = (weddingList: WeddingData[]) => {
-    const embeddedDossiers: CoupleOnboardingDossier[] = [];
-    weddingList.forEach(w => {
-      if (w.onboardingDossier && (w.onboardingDossier.brideName || w.onboardingDossier.groomName || w.onboardingDossier.id)) {
-        embeddedDossiers.push({
-          ...w.onboardingDossier,
-          status: w.onboardingDossier.status || 'CONVERTED',
-          convertedWeddingCode: w.onboardingDossier.convertedWeddingCode || w.weddingCode
-        });
-      }
-    });
-    if (embeddedDossiers.length === 0) return;
+  const handleDeleteOnboardingDossier = (dossier: CoupleOnboardingDossier) => {
+    try {
+      const currentDeleted: string[] = JSON.parse(localStorage.getItem(DELETED_DOSSIERS_KEY) || '[]');
+      const nextDeleted = Array.from(new Set([
+        ...currentDeleted,
+        dossier.id,
+        ...(dossier.convertedWeddingCode ? [dossier.convertedWeddingCode.trim().toUpperCase()] : [])
+      ].filter(Boolean)));
+      localStorage.setItem(DELETED_DOSSIERS_KEY, JSON.stringify(nextDeleted));
+    } catch {}
 
     setOnboardingDossiers(prev => {
-      const map = new Map<string, CoupleOnboardingDossier>();
-      prev.forEach(d => {
-        const key = (d.convertedWeddingCode || d.id).trim().toUpperCase();
-        map.set(key, d);
+      const codeU = (dossier.convertedWeddingCode || '').trim().toUpperCase();
+      const next = prev.filter(d => {
+        if (d.id === dossier.id) return false;
+        if (codeU && (d.convertedWeddingCode || '').trim().toUpperCase() === codeU) return false;
+        return true;
       });
-      let changed = false;
-      embeddedDossiers.forEach(d => {
-        const key = (d.convertedWeddingCode || d.id).trim().toUpperCase();
-        const existing = map.get(key);
-        if (!existing) {
-          map.set(key, d);
-          changed = true;
-        } else if (
-          existing.status !== d.status ||
-          existing.convertedWeddingCode !== d.convertedWeddingCode ||
-          existing.estimatedGuestsCount !== d.estimatedGuestsCount ||
-          existing.specialNotesForValeria !== d.specialNotesForValeria
-        ) {
-          map.set(key, { ...existing, ...d });
-          changed = true;
-        }
-      });
-      if (!changed) return prev;
-      const merged = Array.from(map.values()).sort((a, b) =>
-        (b.submittedAt || '').localeCompare(a.submittedAt || '')
-      );
+      try {
+        localStorage.setItem('apulian_onboarding_dossiers_v1', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+
+    fetch(`/api/onboarding/${dossier.id}`, { method: 'DELETE' }).catch(() => {});
+  };
+
+  // Estrae e ricostruisce i dossier onboarding da tutti i matrimoni (sia nativi che storici da Firestore/backend)
+  const mergeOnboardingDossiersFromWeddings = (weddingList: WeddingData[]) => {
+    const extracted = weddingList
+      .map(w => extractOnboardingDossierFromWedding(w))
+      .filter((d): d is CoupleOnboardingDossier => d !== null);
+    if (extracted.length === 0) return;
+
+    setOnboardingDossiers(prev => {
+      const merged = mergeOnboardingDossierLists(prev, extracted, getDeletedDossierKeys());
+      if (
+        merged.length === prev.length &&
+        JSON.stringify(merged) === JSON.stringify(prev)
+      ) {
+        return prev;
+      }
       try {
         localStorage.setItem('apulian_onboarding_dossiers_v1', JSON.stringify(merged));
       } catch {}
       return merged;
     });
   };
+
+  useEffect(() => {
+    if (weddings && weddings.length > 0) {
+      mergeOnboardingDossiersFromWeddings(weddings);
+    }
+  }, [weddings]);
 
   const handleSubmitOnboardingDossier = async (dossier: CoupleOnboardingDossier): Promise<boolean> => {
     // 1. Genera codice univoco verificando sia lo stato attuale sia localStorage
@@ -941,11 +955,16 @@ export default function App() {
           });
 
           if (isMounted && firestoreWeddings && firestoreWeddings.length > 0) {
-            setWeddings(firestoreWeddings);
-            try {
-              localStorage.setItem(WEDDINGS_STORAGE_KEY, JSON.stringify(firestoreWeddings));
-            } catch {}
-            mergeOnboardingDossiersFromWeddings(firestoreWeddings);
+            setWeddings(prev => {
+              const merged = deduplicateWeddingsByCode([...firestoreWeddings, ...prev.filter(w => {
+                const code = (w.weddingCode || '').trim().toUpperCase();
+                return code && !deletedCodes.includes(code) && !deletedCodes.includes(w.id);
+              })]);
+              try {
+                localStorage.setItem(WEDDINGS_STORAGE_KEY, JSON.stringify(merged));
+              } catch {}
+              return merged;
+            });
           }
         } catch (fErr) {
           console.warn('Errore lettura matrimoni Firestore:', fErr);
@@ -974,11 +993,16 @@ export default function App() {
           return !deletedCodes.includes(code) && !deletedCodes.includes(id);
         });
         if (filteredList.length > 0 || firestoreList.length > 0) {
-          setWeddings(filteredList);
-          try {
-            localStorage.setItem(WEDDINGS_STORAGE_KEY, JSON.stringify(filteredList));
-          } catch {}
-          mergeOnboardingDossiersFromWeddings(filteredList);
+          setWeddings(prev => {
+            const merged = deduplicateWeddingsByCode([...filteredList, ...prev.filter(w => {
+              const code = (w.weddingCode || '').trim().toUpperCase();
+              return code && !deletedCodes.includes(code) && !deletedCodes.includes(w.id);
+            })]);
+            try {
+              localStorage.setItem(WEDDINGS_STORAGE_KEY, JSON.stringify(merged));
+            } catch {}
+            return merged;
+          });
         }
       });
     } catch (err) {
@@ -2479,6 +2503,17 @@ export default function App() {
             onSendGmail={handleSendGmail}
             onboardingDossiers={onboardingDossiers}
             onUpdateOnboardingDossiers={handleUpdateOnboardingDossiers}
+            onDeleteOnboardingDossier={handleDeleteOnboardingDossier}
+            onRefreshOnboarding={async () => {
+              try {
+                const fw = await fetchWeddingsFromFirestore();
+                if (fw.length > 0) {
+                  setWeddings(prev => deduplicateWeddingsByCode([...fw, ...prev]));
+                }
+              } catch {}
+              await syncWeddingsWithBackend();
+              await syncOnboardingWithBackend();
+            }}
             onNavigateToOnboarding={() => setCurrentView('onboarding')}
           />
         )}

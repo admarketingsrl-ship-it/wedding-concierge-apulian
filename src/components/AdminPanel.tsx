@@ -87,6 +87,7 @@ import {
   ONBOARDING_SERVICE_LABELS,
   ONBOARDING_EXPERIENCE_LABELS,
   ONBOARDING_DURATION_LABELS,
+  extractOnboardingDossierFromWedding,
   getSharedExperiencesDatabase,
   getSavedMasterExperiences,
   saveCustomMasterExperience
@@ -128,6 +129,8 @@ export interface AdminPanelProps {
   onSendGmail?: (options: { to: string; subject: string; body: string }) => Promise<{ success: boolean }>;
   onboardingDossiers?: CoupleOnboardingDossier[];
   onUpdateOnboardingDossiers?: (dossiers: CoupleOnboardingDossier[]) => void;
+  onDeleteOnboardingDossier?: (dossier: CoupleOnboardingDossier) => void;
+  onRefreshOnboarding?: () => Promise<void> | void;
   onNavigateToOnboarding?: () => void;
 }
 
@@ -153,6 +156,8 @@ export default function AdminPanel({
   onSendGmail,
   onboardingDossiers = [],
   onUpdateOnboardingDossiers,
+  onDeleteOnboardingDossier,
+  onRefreshOnboarding,
   onNavigateToOnboarding
 }: AdminPanelProps) {
   const [activeTab, setActiveTab] = useState<'weddings' | 'couple_sheet' | 'hotels' | 'experiences' | 'transfers' | 'services' | 'guests' | 'chat' | 'suppliers' | 'settings' | 'wishlist' | 'payments' | 'catalog' | 'albums'>('weddings');
@@ -963,12 +968,13 @@ export default function AdminPanel({
     const wCode = (w.weddingCode || '').trim().toUpperCase();
     const wEmail = (w.coupleEmail || '').trim().toLowerCase();
     const wNames = (w.coupleNames || '').trim().toLowerCase();
-    return onboardingDossiers.find(d => {
+    const matched = onboardingDossiers.find(d => {
       if (d.convertedWeddingCode && d.convertedWeddingCode.trim().toUpperCase() === wCode) return true;
       if (wEmail && d.coupleEmail && d.coupleEmail.trim().toLowerCase() === wEmail) return true;
       if (d.brideName && d.groomName && wNames.includes(d.brideName.toLowerCase()) && wNames.includes(d.groomName.toLowerCase())) return true;
       return false;
     });
+    return matched || extractOnboardingDossierFromWedding(w) || undefined;
   };
 
   // Stato di modifica per la tab "Scheda Sposi & Dossier"
@@ -4523,6 +4529,8 @@ export default function AdminPanel({
             onConvertDossierToWedding={handleConvertDossierToWedding}
             onNavigateToWedding={handleNavigateToWeddingByCode}
             onOpenLandingPreview={() => onNavigateToOnboarding?.()}
+            onDeleteOnboardingDossier={onDeleteOnboardingDossier}
+            onRefreshOnboarding={onRefreshOnboarding}
           />
         )}
 
@@ -5610,6 +5618,8 @@ export default function AdminPanel({
                 onConvertDossierToWedding={handleConvertDossierToWedding}
                 onNavigateToWedding={handleNavigateToWeddingByCode}
                 onOpenLandingPreview={() => onNavigateToOnboarding?.()}
+                onDeleteDossier={onDeleteOnboardingDossier}
+                onRefreshDossiers={onRefreshOnboarding}
               />
             )}
           </div>

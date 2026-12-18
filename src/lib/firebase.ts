@@ -13,7 +13,7 @@ import {
   query,
   where
 } from 'firebase/firestore';
-import type { WeddingData, ChatMessage, TouristWishRequest } from '../data/weddingStore';
+import { deduplicateWeddingsByCode, type WeddingData, type ChatMessage, type TouristWishRequest } from '../data/weddingStore';
 import defaultAppletConfig from '../../firebase-applet-config.json';
 
 // Configurazione unificata Firebase:
@@ -245,7 +245,7 @@ export async function fetchWeddingsFromFirestore(): Promise<WeddingData[]> {
         });
       }
     });
-    return list;
+    return deduplicateWeddingsByCode(list);
   } catch (error) {
     console.warn('Lettura Firestore non disponibile (uso dati locali/offline):', error);
     return [];
@@ -327,7 +327,7 @@ export function subscribeToWeddingsFirestore(
           });
         }
       });
-      onUpdate(list);
+      onUpdate(deduplicateWeddingsByCode(list));
     },
     (error) => {
       handleFirestoreError(error, OperationType.LIST, path);
