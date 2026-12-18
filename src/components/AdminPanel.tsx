@@ -54,7 +54,13 @@ import {
   Printer,
   Camera,
   Smartphone,
-  HardDrive
+  HardDrive,
+  Megaphone,
+  Gift,
+  Info,
+  Image as ImageIcon,
+  Plane,
+  Bus
 } from 'lucide-react';
 import HamburgerMenu, { MenuItem } from './HamburgerMenu';
 import { 
@@ -75,6 +81,12 @@ import {
   WeddingAlertNotification,
   WeddingAlbumPhoto,
   CoupleOnboardingDossier,
+  ScheduleEvent,
+  SecondaryInfoSection,
+  BroadcastAnnouncement,
+  ONBOARDING_SERVICE_LABELS,
+  ONBOARDING_EXPERIENCE_LABELS,
+  ONBOARDING_DURATION_LABELS,
   getSharedExperiencesDatabase,
   getSavedMasterExperiences,
   saveCustomMasterExperience
@@ -143,11 +155,12 @@ export default function AdminPanel({
   onUpdateOnboardingDossiers,
   onNavigateToOnboarding
 }: AdminPanelProps) {
-  const [activeTab, setActiveTab] = useState<'weddings' | 'hotels' | 'experiences' | 'transfers' | 'services' | 'guests' | 'chat' | 'suppliers' | 'settings' | 'wishlist' | 'payments' | 'catalog' | 'albums'>('weddings');
+  const [activeTab, setActiveTab] = useState<'weddings' | 'couple_sheet' | 'hotels' | 'experiences' | 'transfers' | 'services' | 'guests' | 'chat' | 'suppliers' | 'settings' | 'wishlist' | 'payments' | 'catalog' | 'albums'>('weddings');
   const [isMenuOpen, setIsMenuOpen] = useState(false);
 
   const navItems = [
     { id: 'weddings', label: 'Matrimoni', icon: <Heart className="w-5 h-5" /> },
+    { id: 'couple_sheet', label: 'Scheda Sposi & Dossier', icon: <FileText className="w-5 h-5" /> },
     { id: 'albums', label: 'Album Nozze & Memoria', icon: <Camera className="w-5 h-5" /> },
     { id: 'hotels', label: 'Hotel', icon: <Building2 className="w-5 h-5" /> },
     { id: 'experiences', label: 'Esperienze', icon: <Compass className="w-5 h-5" /> },
@@ -262,7 +275,30 @@ export default function AdminPanel({
       baseCode = `${baseCode}-${Math.floor(Math.random() * 90 + 10)}`;
     }
 
+    const convertedDossier: CoupleOnboardingDossier = {
+      ...dossier,
+      status: 'CONVERTED',
+      convertedWeddingCode: baseCode
+    };
+
     const coupleNames = `${dossier.brideName} & ${dossier.groomName}`;
+    const secondaryCards: SecondaryInfoSection[] = [
+      {
+        id: `sec-${Date.now()}-1`,
+        title: 'Logistica & Transfer',
+        category: 'logistics',
+        content: `Aeroporti consigliati: ${(dossier.mainArrivalHubs || []).join(', ') || 'Bari e Brindisi'}. Assistenza Hotel: ${dossier.hotelAssistanceNeeded || 'YES'} · Navette Giorno Nozze: ${dossier.shuttleWeddingDayNeeded || 'YES'} · Transfer NCC: ${dossier.airportTransfersNeeded || 'YES'}.`
+      }
+    ];
+    if (dossier.datesDetails && dossier.datesDetails.trim()) {
+      secondaryCards.push({
+        id: `sec-${Date.now()}-2`,
+        title: 'Programma & Eventi Collaterali',
+        category: 'other',
+        content: dossier.datesDetails.trim()
+      });
+    }
+
     const newWedding: WeddingData = {
       id: `wed-${Date.now()}`,
       weddingCode: baseCode,
@@ -305,16 +341,10 @@ export default function AdminPanel({
       ],
       galleryPhotos: [],
       weddingAlbumPhotos: [],
-      secondaryInfo: [
-        {
-          id: `sec-${Date.now()}-1`,
-          title: 'Logistica & Transfer',
-          category: 'logistics',
-          content: `Aeroporti consigliati: ${(dossier.mainArrivalHubs || []).join(', ') || 'Bari e Brindisi'}. Valeria organizza le navette per tutti i trasferimenti.`
-        }
-      ],
+      secondaryInfo: secondaryCards,
       broadcastAnnouncements: [],
       giftRequests: [],
+      onboardingDossier: convertedDossier,
       notifications: [
         {
           id: `alert-${Date.now()}`,
@@ -326,13 +356,14 @@ export default function AdminPanel({
           description: `Compilato da ${coupleNames}. Contatto: ${dossier.phoneWhatsapp}. Password sposi: Sposi2026!`,
           timestamp: `Oggi, ${new Date().toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}`,
           read: false,
-          actionTab: 'weddings'
+          actionTab: 'couple_sheet'
         }
       ]
     };
 
     onUpdateWeddings([newWedding, ...weddings]);
     setSelectedWeddingId(newWedding.id);
+    setActiveTab('couple_sheet');
     saveWeddingToFirestore(newWedding).catch(() => {});
 
     // Salva sul server backend
@@ -356,23 +387,23 @@ export default function AdminPanel({
 
     if (onUpdateOnboardingDossiers) {
       const updated = onboardingDossiers.map(d =>
-        d.id === dossier.id ? { ...d, status: 'CONVERTED' as const, convertedWeddingCode: baseCode } : d
+        d.id === dossier.id ? convertedDossier : d
       );
       onUpdateOnboardingDossiers(updated);
     }
 
-    setAlertActionToast(`Matrimonio ${baseCode} (${coupleNames}) creato con successo! Password Sposi: Sposi2026! Selezionato e pronto per la gestione.`);
+    setAlertActionToast(`Matrimonio ${baseCode} (${coupleNames}) creato con successo! Password Sposi: Sposi2026! Aperta la Scheda Sposi & Dossier.`);
     setTimeout(() => setAlertActionToast(null), 7000);
   };
 
-  // Navigazione rapida alla scheda del matrimonio
+  // Navigazione rapida alla Scheda Sposi & Dossier del matrimonio
   const handleNavigateToWeddingByCode = (weddingCode: string) => {
     const clean = (weddingCode || '').trim().toUpperCase();
     const found = weddings.find(w => (w.weddingCode || '').toUpperCase() === clean);
     if (found) {
       setSelectedWeddingId(found.id);
     }
-    setActiveTab('weddings');
+    setActiveTab('couple_sheet');
     window.scrollTo({ top: 120, behavior: 'smooth' });
   };
 
@@ -924,6 +955,136 @@ export default function AdminPanel({
 
   // Matrimonio Selezionato
   const selectedWedding = weddings.find(w => w.id === selectedWeddingId) || weddings[0];
+
+  // Helper ricerca dossier onboarding associato al matrimonio
+  const getLinkedDossierForWedding = (w?: WeddingData): CoupleOnboardingDossier | undefined => {
+    if (!w) return undefined;
+    if (w.onboardingDossier) return w.onboardingDossier;
+    const wCode = (w.weddingCode || '').trim().toUpperCase();
+    const wEmail = (w.coupleEmail || '').trim().toLowerCase();
+    const wNames = (w.coupleNames || '').trim().toLowerCase();
+    return onboardingDossiers.find(d => {
+      if (d.convertedWeddingCode && d.convertedWeddingCode.trim().toUpperCase() === wCode) return true;
+      if (wEmail && d.coupleEmail && d.coupleEmail.trim().toLowerCase() === wEmail) return true;
+      if (d.brideName && d.groomName && wNames.includes(d.brideName.toLowerCase()) && wNames.includes(d.groomName.toLowerCase())) return true;
+      return false;
+    });
+  };
+
+  // Stato di modifica per la tab "Scheda Sposi & Dossier"
+  const [coupleSheetGeneralForm, setCoupleSheetGeneralForm] = useState<{
+    coupleNames: string;
+    weddingDate: string;
+    venue: string;
+    city: string;
+    country: string;
+    dressCode: string;
+    welcomeMessage: string;
+    story: string;
+    coupleEmail: string;
+    couplePhone: string;
+    couplePassword: string;
+  }>({
+    coupleNames: '',
+    weddingDate: '',
+    venue: '',
+    city: '',
+    country: 'Italia',
+    dressCode: '',
+    welcomeMessage: '',
+    story: '',
+    coupleEmail: '',
+    couplePhone: '',
+    couplePassword: ''
+  });
+
+  const [coupleSheetDossierForm, setCoupleSheetDossierForm] = useState<Partial<CoupleOnboardingDossier>>({});
+  const [newSheetScheduleItem, setNewSheetScheduleItem] = useState<{ time: string; title: string; location: string; description: string }>({
+    time: '',
+    title: '',
+    location: '',
+    description: ''
+  });
+  const [editingSheetScheduleId, setEditingSheetScheduleId] = useState<string | null>(null);
+  const [editingSheetScheduleDraft, setEditingSheetScheduleDraft] = useState<ScheduleEvent | null>(null);
+  const [newSheetInfoCard, setNewSheetInfoCard] = useState<{ title: string; category: SecondaryInfoSection['category']; content: string }>({
+    title: '',
+    category: 'logistics',
+    content: ''
+  });
+  const [newSheetAnnouncement, setNewSheetAnnouncement] = useState<{ title: string; message: string; urgent: boolean }>({
+    title: '',
+    message: '',
+    urgent: false
+  });
+  const [coupleSheetSaveToast, setCoupleSheetSaveToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!selectedWedding) return;
+    setCoupleSheetGeneralForm({
+      coupleNames: selectedWedding.coupleNames || '',
+      weddingDate: selectedWedding.weddingDate || '',
+      venue: selectedWedding.venue || '',
+      city: selectedWedding.city || '',
+      country: selectedWedding.country || 'Italia',
+      dressCode: selectedWedding.dressCode || '',
+      welcomeMessage: selectedWedding.welcomeMessage || '',
+      story: selectedWedding.story || '',
+      coupleEmail: selectedWedding.coupleEmail || '',
+      couplePhone: selectedWedding.couplePhone || '',
+      couplePassword: selectedWedding.couplePassword || 'Sposi2026!'
+    });
+    const linked = getLinkedDossierForWedding(selectedWedding);
+    if (linked) {
+      setCoupleSheetDossierForm({ ...linked });
+    } else {
+      const parts = (selectedWedding.coupleNames || '').split('&').map(s => s.trim());
+      setCoupleSheetDossierForm({
+        id: `onboard-${selectedWedding.id}`,
+        submittedAt: new Date().toISOString(),
+        status: 'CONVERTED',
+        convertedWeddingCode: selectedWedding.weddingCode,
+        brideName: parts[0] || selectedWedding.coupleNames || '',
+        groomName: parts[1] || '',
+        coupleEmail: selectedWedding.coupleEmail || '',
+        phoneWhatsapp: selectedWedding.couplePhone || '',
+        residenceCityCountry: selectedWedding.city || 'Italia',
+        preferredLanguage: 'it',
+        weddingDate: selectedWedding.weddingDate || '',
+        eventDuration: 'MULTIDAY_3PLUS',
+        datesDetails: '',
+        venueLocation: selectedWedding.venue || '',
+        ceremonyTypeAndLocation: '',
+        weddingPlannerName: '',
+        estimatedGuestsCount: selectedWedding.guests?.length || 80,
+        outOfTownGuestsCount: 50,
+        mainArrivalHubs: ['Aeroporto di Bari Karol Wojtyla (BRI)'],
+        hotelAssistanceNeeded: 'YES',
+        shuttleWeddingDayNeeded: 'YES',
+        airportTransfersNeeded: 'YES',
+        requestedServices: [],
+        requestedExperiences: [],
+        desiredVibe: '',
+        specialNotesForValeria: '',
+        kickoffCallChannel: 'WHATSAPP',
+        kickoffCallTime: 'AFTERNOON'
+      });
+    }
+    setEditingSheetScheduleId(null);
+    setEditingSheetScheduleDraft(null);
+  }, [
+    selectedWedding?.id,
+    selectedWedding?.coupleNames,
+    selectedWedding?.weddingDate,
+    selectedWedding?.venue,
+    selectedWedding?.onboardingDossier?.id,
+    onboardingDossiers.length
+  ]);
+
+  const triggerCoupleSheetToast = (msg: string) => {
+    setCoupleSheetSaveToast(msg);
+    setTimeout(() => setCoupleSheetSaveToast(null), 4000);
+  };
 
   // Chat Concierge Individuale Valeria
   const [chatSearchQuery, setChatSearchQuery] = useState('');
@@ -1978,6 +2139,13 @@ export default function AdminPanel({
       badge: weddings.length
     },
     { 
+      id: 'couple_sheet', 
+      label: 'Scheda Sposi & Dossier', 
+      subtitle: `Dati, orari e servizi · ${selectedWedding?.coupleNames || 'Selezionato'}`,
+      icon: <FileText className="w-5 h-5 text-rose-700" />,
+      highlight: true
+    },
+    { 
       id: 'guests', 
       label: 'Ospiti & Conferme RSVP', 
       subtitle: `${selectedWedding?.guests?.length || 0} ospiti per ${selectedWedding?.coupleNames || 'selezionato'}`,
@@ -2187,6 +2355,7 @@ export default function AdminPanel({
             <div className="flex items-center gap-2 whitespace-nowrap">
               {[
                 { id: 'weddings', label: `Matrimoni (${weddings.length})`, icon: Building2 },
+                { id: 'couple_sheet', label: 'Scheda Sposi & Dossier', icon: FileText },
                 { id: 'guests', label: `Ospiti & RSVP (${selectedWedding?.guests?.length || 0})`, icon: Users },
                 { id: 'hotels', label: `Hotel (${selectedWedding?.hotels?.length || 0})`, icon: Hotel },
                 { id: 'experiences', label: `Esperienze (${selectedWedding?.experiences?.length || 0})`, icon: Compass },
@@ -2667,26 +2836,41 @@ export default function AdminPanel({
                       </div>
 
                       {/* Mini pillole stato */}
-                      <div className="mt-3 flex flex-wrap gap-1.5 text-[10px] font-semibold">
-                        <span className={`px-2 py-0.5 rounded-full ${guestsCount > 0 ? 'bg-stone-100 text-stone-800' : 'bg-stone-50 text-stone-400'}`}>
-                          👥 {guestsCount} Ospiti
-                        </span>
-                        {hotelsCount > 0 && (
-                          <span className="px-2 py-0.5 rounded-full bg-neutral-100 text-neutral-700">
-                            🏨 {hotelsCount} Hotel
-                          </span>
-                        )}
-                        {expCount > 0 && (
-                          <span className="px-2 py-0.5 rounded-full bg-neutral-100 text-neutral-700">
-                            ✨ {expCount} Tour
-                          </span>
-                        )}
-                        {hasAlerts && (
-                          <span className="px-2 py-0.5 bg-amber-800 text-white rounded-full font-bold">
-                            🔔 {alerts.length} Avvis{alerts.length === 1 ? 'o' : 'i'}
-                          </span>
-                        )}
-                      </div>
+                      {(() => {
+                        const cardDossier = getLinkedDossierForWedding(w);
+                        return (
+                          <div className="mt-3 flex flex-wrap gap-1.5 text-[10px] font-semibold">
+                            <span className={`px-2 py-0.5 rounded-full ${guestsCount > 0 ? 'bg-stone-100 text-stone-800' : 'bg-stone-50 text-stone-400'}`}>
+                              👥 {guestsCount} Portale
+                            </span>
+                            {cardDossier && (
+                              <>
+                                <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-900 border border-amber-200">
+                                  🥂 {cardDossier.estimatedGuestsCount || 0} Invitati Stimati
+                                </span>
+                                <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
+                                  ✨ {(cardDossier.requestedServices || []).length} Servizi Onboarding
+                                </span>
+                              </>
+                            )}
+                            {hotelsCount > 0 && (
+                              <span className="px-2 py-0.5 rounded-full bg-neutral-100 text-neutral-700">
+                                🏨 {hotelsCount} Hotel
+                              </span>
+                            )}
+                            {expCount > 0 && (
+                              <span className="px-2 py-0.5 rounded-full bg-neutral-100 text-neutral-700">
+                                ✨ {expCount} Tour
+                              </span>
+                            )}
+                            {hasAlerts && (
+                              <span className="px-2 py-0.5 bg-amber-800 text-white rounded-full font-bold">
+                                🔔 {alerts.length} Avvis{alerts.length === 1 ? 'o' : 'i'}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })()}
 
                       {/* Test Simulator per singolo matrimonio */}
                       <div className="mt-3 pt-2 border-t border-neutral-100 flex items-center justify-between text-[10px] text-neutral-400">
@@ -2832,7 +3016,7 @@ export default function AdminPanel({
                         </div>
                       </div>
 
-                    <div className="mt-4 pt-3.5 border-t border-neutral-100 flex items-center justify-between gap-1.5">
+                    <div className="mt-4 pt-3.5 border-t border-neutral-100 flex items-center justify-between gap-1.5 flex-wrap">
                       <button
                         onClick={() => handleCopyLink(w.weddingCode)}
                         className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-neutral-100 hover:bg-neutral-200 text-stone-700 text-[11px] font-medium transition-colors cursor-pointer"
@@ -2858,6 +3042,19 @@ export default function AdminPanel({
                       >
                         <Share2 className="w-3 h-3 text-emerald-600" /> WhatsApp
                       </a>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedWeddingId(w.id);
+                          setActiveTab('couple_sheet');
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-stone-900 hover:bg-stone-800 text-white text-[11px] font-bold transition-colors cursor-pointer"
+                        title="Apri la Scheda Sposi completa: invitati, servizi attivati, orari e info"
+                      >
+                        <FileText className="w-3 h-3 text-amber-300" />
+                        <span>Scheda Sposi</span>
+                      </button>
 
                       <button
                         onClick={() => {
@@ -7046,6 +7243,1139 @@ export default function AdminPanel({
                     })}
                   </div>
                 )}
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* ========================================================================= */}
+        {/* 10. TAB: SCHEDA SPOSI & DOSSIER COMPLETO (ONBOARDING + PORTALE SPOSI)     */}
+        {/* ========================================================================= */}
+        {activeTab === 'couple_sheet' && selectedWedding && (() => {
+          const linkedDossier = getLinkedDossierForWedding(selectedWedding);
+          const effectiveDossier: Partial<CoupleOnboardingDossier> = coupleSheetDossierForm.brideName || coupleSheetDossierForm.coupleEmail || linkedDossier
+            ? { ...(linkedDossier || {}), ...coupleSheetDossierForm }
+            : {};
+
+          const allServiceKeys = Object.keys(ONBOARDING_SERVICE_LABELS);
+          const allExperienceKeys = Object.keys(ONBOARDING_EXPERIENCE_LABELS);
+          const allHubOptions = [
+            'Aeroporto di Bari Karol Wojtyla (BRI)',
+            'Aeroporto di Brindisi Casale (BDS)',
+            'Stazioni Ferroviarie Frecce (Bari/Brindisi)'
+          ];
+
+          const selectedServices = effectiveDossier.requestedServices || [];
+          const selectedExperiences = effectiveDossier.requestedExperiences || [];
+          const selectedHubs = effectiveDossier.mainArrivalHubs || [];
+          const scheduleList = selectedWedding.schedule || [];
+          const secondaryList = selectedWedding.secondaryInfo || [];
+          const announcementsList = selectedWedding.broadcastAnnouncements || [];
+          const giftRequestsList = selectedWedding.giftRequests || [];
+          const galleryList = selectedWedding.galleryPhotos || [];
+          const albumList = selectedWedding.weddingAlbumPhotos || [];
+
+          const toggleDossierArray = (field: 'requestedServices' | 'requestedExperiences' | 'mainArrivalHubs', value: string) => {
+            setCoupleSheetDossierForm(prev => {
+              const current = (prev[field] as string[]) || [];
+              const next = current.includes(value) ? current.filter(v => v !== value) : [...current, value];
+              return { ...prev, [field]: next };
+            });
+          };
+
+          const handleSaveCoupleSheetDossier = async () => {
+            const dossierToSave: CoupleOnboardingDossier = {
+              id: effectiveDossier.id || `onboard-${selectedWedding.id}`,
+              submittedAt: effectiveDossier.submittedAt || new Date().toISOString(),
+              status: 'CONVERTED',
+              convertedWeddingCode: selectedWedding.weddingCode,
+              brideName: coupleSheetDossierForm.brideName ?? linkedDossier?.brideName ?? selectedWedding.coupleNames.split('&')[0]?.trim() ?? '',
+              groomName: coupleSheetDossierForm.groomName ?? linkedDossier?.groomName ?? selectedWedding.coupleNames.split('&')[1]?.trim() ?? '',
+              coupleEmail: coupleSheetDossierForm.coupleEmail ?? linkedDossier?.coupleEmail ?? selectedWedding.coupleEmail ?? '',
+              phoneWhatsapp: coupleSheetDossierForm.phoneWhatsapp ?? linkedDossier?.phoneWhatsapp ?? selectedWedding.couplePhone ?? '',
+              residenceCityCountry: coupleSheetDossierForm.residenceCityCountry ?? linkedDossier?.residenceCityCountry ?? 'Italia',
+              preferredLanguage: (coupleSheetDossierForm.preferredLanguage || linkedDossier?.preferredLanguage || 'it') as 'it' | 'en',
+              weddingDate: coupleSheetDossierForm.weddingDate ?? linkedDossier?.weddingDate ?? selectedWedding.weddingDate ?? '',
+              eventDuration: (coupleSheetDossierForm.eventDuration || linkedDossier?.eventDuration || 'MULTIDAY_3PLUS') as any,
+              datesDetails: coupleSheetDossierForm.datesDetails ?? linkedDossier?.datesDetails ?? '',
+              venueLocation: coupleSheetDossierForm.venueLocation ?? linkedDossier?.venueLocation ?? selectedWedding.venue ?? '',
+              ceremonyTypeAndLocation: coupleSheetDossierForm.ceremonyTypeAndLocation ?? linkedDossier?.ceremonyTypeAndLocation ?? '',
+              weddingPlannerName: coupleSheetDossierForm.weddingPlannerName ?? linkedDossier?.weddingPlannerName ?? '',
+              estimatedGuestsCount: Number(coupleSheetDossierForm.estimatedGuestsCount ?? linkedDossier?.estimatedGuestsCount ?? 80),
+              outOfTownGuestsCount: Number(coupleSheetDossierForm.outOfTownGuestsCount ?? linkedDossier?.outOfTownGuestsCount ?? 0),
+              mainArrivalHubs: coupleSheetDossierForm.mainArrivalHubs ?? linkedDossier?.mainArrivalHubs ?? [],
+              hotelAssistanceNeeded: (coupleSheetDossierForm.hotelAssistanceNeeded || linkedDossier?.hotelAssistanceNeeded || 'YES') as any,
+              shuttleWeddingDayNeeded: (coupleSheetDossierForm.shuttleWeddingDayNeeded || linkedDossier?.shuttleWeddingDayNeeded || 'YES') as any,
+              airportTransfersNeeded: (coupleSheetDossierForm.airportTransfersNeeded || linkedDossier?.airportTransfersNeeded || 'YES') as any,
+              requestedServices: coupleSheetDossierForm.requestedServices ?? linkedDossier?.requestedServices ?? [],
+              requestedExperiences: coupleSheetDossierForm.requestedExperiences ?? linkedDossier?.requestedExperiences ?? [],
+              desiredVibe: coupleSheetDossierForm.desiredVibe ?? linkedDossier?.desiredVibe ?? '',
+              specialNotesForValeria: coupleSheetDossierForm.specialNotesForValeria ?? linkedDossier?.specialNotesForValeria ?? '',
+              kickoffCallChannel: (coupleSheetDossierForm.kickoffCallChannel || linkedDossier?.kickoffCallChannel || 'WHATSAPP') as any,
+              kickoffCallTime: (coupleSheetDossierForm.kickoffCallTime || linkedDossier?.kickoffCallTime || 'AFTERNOON') as any
+            };
+
+            const updatedWedding: WeddingData = {
+              ...selectedWedding,
+              onboardingDossier: dossierToSave
+            };
+            await persistWeddingUpdate(updatedWedding);
+
+            if (onUpdateOnboardingDossiers) {
+              const exists = onboardingDossiers.some(d => d.id === dossierToSave.id || d.convertedWeddingCode === selectedWedding.weddingCode);
+              const nextDossiers = exists
+                ? onboardingDossiers.map(d => (d.id === dossierToSave.id || d.convertedWeddingCode === selectedWedding.weddingCode) ? dossierToSave : d)
+                : [dossierToSave, ...onboardingDossiers];
+              onUpdateOnboardingDossiers(nextDossiers);
+            }
+            triggerCoupleSheetToast('✓ Dati Questionario Onboarding & Servizi salvati nel cloud!');
+          };
+
+          const handleSaveCoupleSheetGeneral = async () => {
+            const updatedWedding: WeddingData = {
+              ...selectedWedding,
+              coupleNames: coupleSheetGeneralForm.coupleNames.trim() || selectedWedding.coupleNames,
+              weddingDate: coupleSheetGeneralForm.weddingDate,
+              venue: coupleSheetGeneralForm.venue,
+              city: coupleSheetGeneralForm.city,
+              country: coupleSheetGeneralForm.country,
+              dressCode: coupleSheetGeneralForm.dressCode,
+              welcomeMessage: coupleSheetGeneralForm.welcomeMessage,
+              story: coupleSheetGeneralForm.story,
+              coupleEmail: coupleSheetGeneralForm.coupleEmail,
+              couplePhone: coupleSheetGeneralForm.couplePhone,
+              couplePassword: coupleSheetGeneralForm.couplePassword
+            };
+            await persistWeddingUpdate(updatedWedding);
+            triggerCoupleSheetToast('✓ Dettagli generali Scheda Sposi salvati e pubblicati!');
+          };
+
+          const handleAddSheetSchedule = async () => {
+            if (!newSheetScheduleItem.time.trim() || !newSheetScheduleItem.title.trim()) return;
+            const newEv: ScheduleEvent = {
+              id: `ev-${Date.now()}`,
+              time: newSheetScheduleItem.time.trim(),
+              title: newSheetScheduleItem.title.trim(),
+              location: newSheetScheduleItem.location.trim() || selectedWedding.venue,
+              description: newSheetScheduleItem.description.trim()
+            };
+            const updatedWedding: WeddingData = {
+              ...selectedWedding,
+              schedule: [...scheduleList, newEv]
+            };
+            setNewSheetScheduleItem({ time: '', title: '', location: '', description: '' });
+            await persistWeddingUpdate(updatedWedding);
+            triggerCoupleSheetToast('✓ Nuovo orario aggiunto al programma nozze!');
+          };
+
+          const handleSaveEditSheetSchedule = async () => {
+            if (!editingSheetScheduleDraft) return;
+            const updatedSchedule = scheduleList.map(s => s.id === editingSheetScheduleDraft.id ? editingSheetScheduleDraft : s);
+            setEditingSheetScheduleId(null);
+            setEditingSheetScheduleDraft(null);
+            await persistWeddingUpdate({ ...selectedWedding, schedule: updatedSchedule });
+            triggerCoupleSheetToast('✓ Orario programma aggiornato!');
+          };
+
+          const handleDeleteSheetSchedule = async (evId: string) => {
+            await persistWeddingUpdate({
+              ...selectedWedding,
+              schedule: scheduleList.filter(s => s.id !== evId)
+            });
+            triggerCoupleSheetToast('Momento rimosso dal programma.');
+          };
+
+          const handleAddSheetInfoCard = async () => {
+            if (!newSheetInfoCard.title.trim() || !newSheetInfoCard.content.trim()) return;
+            const card: SecondaryInfoSection = {
+              id: `sec-${Date.now()}`,
+              title: newSheetInfoCard.title.trim(),
+              category: newSheetInfoCard.category,
+              content: newSheetInfoCard.content.trim()
+            };
+            setNewSheetInfoCard({ title: '', category: 'logistics', content: '' });
+            await persistWeddingUpdate({
+              ...selectedWedding,
+              secondaryInfo: [...secondaryList, card]
+            });
+            triggerCoupleSheetToast('✓ Nuova scheda informativa aggiunta alla guida ospiti!');
+          };
+
+          const handleDeleteSheetInfoCard = async (cardId: string) => {
+            await persistWeddingUpdate({
+              ...selectedWedding,
+              secondaryInfo: secondaryList.filter(c => c.id !== cardId)
+            });
+            triggerCoupleSheetToast('Scheda informativa rimossa.');
+          };
+
+          const handleAddSheetAnnouncement = async () => {
+            if (!newSheetAnnouncement.title.trim() || !newSheetAnnouncement.message.trim()) return;
+            const ann: BroadcastAnnouncement = {
+              id: `ann-${Date.now()}`,
+              title: newSheetAnnouncement.title.trim(),
+              message: newSheetAnnouncement.message.trim(),
+              urgent: newSheetAnnouncement.urgent,
+              date: new Date().toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' })
+            };
+            setNewSheetAnnouncement({ title: '', message: '', urgent: false });
+            await persistWeddingUpdate({
+              ...selectedWedding,
+              broadcastAnnouncements: [ann, ...announcementsList]
+            });
+            triggerCoupleSheetToast('✓ Avviso pubblicato nella bacheca sposi!');
+          };
+
+          const handleDeleteSheetAnnouncement = async (annId: string) => {
+            await persistWeddingUpdate({
+              ...selectedWedding,
+              broadcastAnnouncements: announcementsList.filter(a => a.id !== annId)
+            });
+            triggerCoupleSheetToast('Avviso rimosso.');
+          };
+
+          const categoryLabelMap: Record<SecondaryInfoSection['category'], string> = {
+            logistics: 'Logistica & Arrivi',
+            weather: 'Meteo & Abbigliamento',
+            gift: 'Lista Nozze & Regali',
+            food: 'Menù & Allergie',
+            tourism: 'Consigli Territorio',
+            other: 'Altre Info'
+          };
+
+          const assistanceBadge = (val?: string) => {
+            if (val === 'YES') return { label: 'Sì, richiesto', cls: 'bg-emerald-100 text-emerald-800 border-emerald-200' };
+            if (val === 'PARTIAL' || val === 'MAYBE') return { label: val === 'PARTIAL' ? 'Parziale / Consigli' : 'Da valutare', cls: 'bg-amber-100 text-amber-900 border-amber-200' };
+            return { label: 'No / Autonomo', cls: 'bg-stone-100 text-stone-600 border-stone-200' };
+          };
+
+          return (
+            <div className="space-y-6 animate-fade-in">
+              {coupleSheetSaveToast && (
+                <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-300 text-xs text-emerald-900 font-semibold flex items-center justify-between shadow-2xs">
+                  <div className="flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <span>{coupleSheetSaveToast}</span>
+                  </div>
+                  <button type="button" onClick={() => setCoupleSheetSaveToast(null)} className="text-emerald-700 hover:text-emerald-950 p-1">
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+
+              {/* HEADER RIEPILOGO SCHEDA SPOSI & KPI */}
+              <div className="bg-white rounded-3xl border border-neutral-200 p-6 sm:p-8 shadow-2xs space-y-6">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-neutral-100 pb-5">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-900 uppercase tracking-wider border border-rose-200">
+                        Scheda Sposi &amp; Dossier Completo
+                      </span>
+                      <span className="px-2.5 py-0.5 rounded-md bg-amber-50 text-amber-900 font-mono text-[11px] font-bold border border-amber-200">
+                        {selectedWedding.weddingCode}
+                      </span>
+                      {linkedDossier ? (
+                        <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 text-[10px] font-bold border border-emerald-200">
+                          ✓ Questionario Landing Page Collegato
+                        </span>
+                      ) : (
+                        <span className="px-2.5 py-0.5 rounded-full bg-stone-100 text-stone-600 text-[10px] font-semibold border border-stone-200">
+                          Matrimonio Creato Manualmente (Dati integrabili sotto)
+                        </span>
+                      )}
+                    </div>
+                    <h2 className="text-2xl font-bold font-serif-luxury text-stone-900 mt-1.5">
+                      {selectedWedding.coupleNames}
+                    </h2>
+                    <p className="text-xs text-neutral-500 mt-0.5">
+                      Tutti i dati inseriti dalla coppia nella Landing Page di Onboarding e nella propria Area Sposi (numeri invitati, servizi attivati, orari, dettagli e guida ospiti).
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {onPreviewAsGuest && (
+                      <button
+                        type="button"
+                        onClick={() => onPreviewAsGuest(selectedWedding.weddingCode)}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-stone-300 bg-white hover:bg-stone-50 text-stone-800 text-xs font-bold transition-colors cursor-pointer"
+                      >
+                        <Eye className="w-3.5 h-3.5 text-amber-800" />
+                        <span>Anteprima Portale Ospiti</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('guests')}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold transition-colors cursor-pointer"
+                    >
+                      <Users className="w-3.5 h-3.5 text-amber-300" />
+                      <span>Lista Ospiti ({selectedWedding.guests?.length || 0})</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* KPI NUMBERS STRIP */}
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
+                  <div className="p-4 rounded-2xl bg-amber-50/70 border border-amber-200/80 space-y-1">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-amber-900 block">
+                      Invitati Stimati (Landing)
+                    </span>
+                    <div className="text-2xl font-bold font-mono text-stone-900">
+                      {effectiveDossier.estimatedGuestsCount ?? '—'}
+                    </div>
+                    <span className="text-[11px] text-amber-900/80 block">
+                      Da fuori / estero: <strong>{effectiveDossier.outOfTownGuestsCount ?? '—'}</strong>
+                    </span>
+                  </div>
+
+                  <div className="p-4 rounded-2xl bg-stone-50 border border-stone-200 space-y-1">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-stone-600 block">
+                      Ospiti Nel Portale (RSVP)
+                    </span>
+                    <div className="text-2xl font-bold font-mono text-stone-900">
+                      {selectedWedding.guests?.length || 0}
+                    </div>
+                    <span className="text-[11px] text-stone-500 block">
+                      Confermati: <strong>{(selectedWedding.guests || []).filter(g => g.status === 'CONFIRMED').length}</strong>
+                    </span>
+                  </div>
+
+                  <div className="p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200/80 space-y-1">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-900 block">
+                      Servizi Attivati (Sposi)
+                    </span>
+                    <div className="text-2xl font-bold font-mono text-emerald-950">
+                      {selectedServices.length}
+                    </div>
+                    <span className="text-[11px] text-emerald-800 block">
+                      Catalogo attivo: {(selectedWedding.hotels?.length || 0) + (selectedWedding.transfers?.length || 0) + (selectedWedding.experiences?.length || 0) + (selectedWedding.extraServices?.length || 0)} voci
+                    </span>
+                  </div>
+
+                  <div className="p-4 rounded-2xl bg-sky-50/70 border border-sky-200/80 space-y-1">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-sky-900 block">
+                      Esperienze Selezionate
+                    </span>
+                    <div className="text-2xl font-bold font-mono text-sky-950">
+                      {selectedExperiences.length}
+                    </div>
+                    <span className="text-[11px] text-sky-800 block">
+                      Momenti timeline: <strong>{scheduleList.length}</strong>
+                    </span>
+                  </div>
+
+                  <div className="p-4 rounded-2xl bg-rose-50/70 border border-rose-200/80 space-y-1 col-span-2 sm:col-span-1">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-rose-900 block">
+                      Kickoff &amp; Formato
+                    </span>
+                    <div className="text-sm font-bold text-rose-950 pt-1">
+                      {effectiveDossier.kickoffCallChannel || 'WHATSAPP'} · {effectiveDossier.kickoffCallTime === 'MORNING' ? 'Mattina' : effectiveDossier.kickoffCallTime === 'EVENING' ? 'Sera' : 'Pomeriggio'}
+                    </div>
+                    <span className="text-[11px] text-rose-800 block truncate" title={ONBOARDING_DURATION_LABELS[effectiveDossier.eventDuration || 'MULTIDAY_3PLUS']}>
+                      {effectiveDossier.eventDuration === 'SINGLE_DAY' ? 'Giorno Singolo' : effectiveDossier.eventDuration === 'WEEKEND_2DAYS' ? 'Weekend 2gg' : 'Multi-Day 3+gg'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* SEZIONE 1: DATI QUESTIONARIO ONBOARDING (NUMERI, LOGISTICA, SERVIZI & ESPERIENZE ATTIVATE) */}
+              <div className="bg-white rounded-3xl border border-neutral-200 p-6 sm:p-8 shadow-2xs space-y-6">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-neutral-100 pb-4">
+                  <div>
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-amber-800">
+                      Questionario di Benvenuto (Landing Page Sposi)
+                    </span>
+                    <h3 className="text-lg font-bold font-serif-luxury text-stone-900 flex items-center gap-2 mt-0.5">
+                      <Sparkles className="w-4 h-4 text-amber-700" />
+                      <span>Dati Raccolti, Logistica &amp; Servizi Attivati</span>
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleSaveCoupleSheetDossier}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-900 hover:bg-amber-950 text-white text-xs font-bold shadow-2xs cursor-pointer self-start sm:self-auto"
+                  >
+                    <Save className="w-3.5 h-3.5 text-amber-300" />
+                    <span>Salva Dati Dossier &amp; Servizi</span>
+                  </button>
+                </div>
+
+                {/* Numeri, Residenza, Cerimonia & Planner */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
+                  <div>
+                    <label className="block font-bold text-stone-700 mb-1">Invitati Totali Stimati</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={coupleSheetDossierForm.estimatedGuestsCount ?? ''}
+                      onChange={(e) => setCoupleSheetDossierForm({ ...coupleSheetDossierForm, estimatedGuestsCount: Number(e.target.value) })}
+                      className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-mono font-bold text-stone-900"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-stone-700 mb-1">Di cui Fuori Puglia / Estero</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={coupleSheetDossierForm.outOfTownGuestsCount ?? ''}
+                      onChange={(e) => setCoupleSheetDossierForm({ ...coupleSheetDossierForm, outOfTownGuestsCount: Number(e.target.value) })}
+                      className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-mono font-bold text-stone-900"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-stone-700 mb-1">Provenienza / Residenza Coppia</label>
+                    <input
+                      type="text"
+                      value={coupleSheetDossierForm.residenceCityCountry ?? ''}
+                      onChange={(e) => setCoupleSheetDossierForm({ ...coupleSheetDossierForm, residenceCityCountry: e.target.value })}
+                      placeholder="es. Milano / Londra"
+                      className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-stone-800"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-stone-700 mb-1">Lingua Preferita &amp; Durata</label>
+                    <div className="grid grid-cols-2 gap-2">
+                      <select
+                        value={coupleSheetDossierForm.preferredLanguage || 'it'}
+                        onChange={(e) => setCoupleSheetDossierForm({ ...coupleSheetDossierForm, preferredLanguage: e.target.value as 'it' | 'en' })}
+                        className="px-2 py-2 bg-stone-50 border border-stone-200 rounded-xl font-semibold"
+                      >
+                        <option value="it">🇮🇹 IT</option>
+                        <option value="en">🇬🇧 EN</option>
+                      </select>
+                      <select
+                        value={coupleSheetDossierForm.eventDuration || 'MULTIDAY_3PLUS'}
+                        onChange={(e) => setCoupleSheetDossierForm({ ...coupleSheetDossierForm, eventDuration: e.target.value as any })}
+                        className="px-2 py-2 bg-stone-50 border border-stone-200 rounded-xl font-semibold"
+                      >
+                        <option value="SINGLE_DAY">1 Giorno</option>
+                        <option value="WEEKEND_2DAYS">2 Giorni</option>
+                        <option value="MULTIDAY_3PLUS">3+ Giorni</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                  <div>
+                    <label className="block font-bold text-stone-700 mb-1">Luogo e Tipo di Cerimonia</label>
+                    <input
+                      type="text"
+                      value={coupleSheetDossierForm.ceremonyTypeAndLocation ?? ''}
+                      onChange={(e) => setCoupleSheetDossierForm({ ...coupleSheetDossierForm, ceremonyTypeAndLocation: e.target.value })}
+                      placeholder="es. Rito simbolico nell'uliveto / Chiesa a Monopoli"
+                      className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-stone-700 mb-1">Wedding Planner Incaricato</label>
+                    <input
+                      type="text"
+                      value={coupleSheetDossierForm.weddingPlannerName ?? ''}
+                      onChange={(e) => setCoupleSheetDossierForm({ ...coupleSheetDossierForm, weddingPlannerName: e.target.value })}
+                      placeholder="Nome Wedding Planner o Nessuno"
+                      className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl"
+                    />
+                  </div>
+                </div>
+
+                {/* Logistica Richiesta (Hotel, Navette, NCC, Hub) */}
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+                  <div className="p-4 rounded-2xl bg-stone-50 border border-stone-200 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-stone-800 flex items-center gap-1.5">
+                        <Building2 className="w-3.5 h-3.5 text-amber-800" />
+                        <span>Blocco Camere Hotel</span>
+                      </span>
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${assistanceBadge(coupleSheetDossierForm.hotelAssistanceNeeded).cls}`}>
+                        {assistanceBadge(coupleSheetDossierForm.hotelAssistanceNeeded).label}
+                      </span>
+                    </div>
+                    <select
+                      value={coupleSheetDossierForm.hotelAssistanceNeeded || 'YES'}
+                      onChange={(e) => setCoupleSheetDossierForm({ ...coupleSheetDossierForm, hotelAssistanceNeeded: e.target.value as any })}
+                      className="w-full p-2 rounded-lg bg-white border border-stone-200 text-xs font-semibold"
+                    >
+                      <option value="YES">Sì, fondamentale</option>
+                      <option value="PARTIAL">In parte / solo consigli</option>
+                      <option value="NO">No, gestiscono da soli</option>
+                    </select>
+                  </div>
+
+                  <div className="p-4 rounded-2xl bg-stone-50 border border-stone-200 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-stone-800 flex items-center gap-1.5">
+                        <Bus className="w-3.5 h-3.5 text-amber-800" />
+                        <span>Navette Giorno Nozze</span>
+                      </span>
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${assistanceBadge(coupleSheetDossierForm.shuttleWeddingDayNeeded).cls}`}>
+                        {assistanceBadge(coupleSheetDossierForm.shuttleWeddingDayNeeded).label}
+                      </span>
+                    </div>
+                    <select
+                      value={coupleSheetDossierForm.shuttleWeddingDayNeeded || 'YES'}
+                      onChange={(e) => setCoupleSheetDossierForm({ ...coupleSheetDossierForm, shuttleWeddingDayNeeded: e.target.value as any })}
+                      className="w-full p-2 rounded-lg bg-white border border-stone-200 text-xs font-semibold"
+                    >
+                      <option value="YES">Sì, molto consigliato</option>
+                      <option value="MAYBE">Da valutare con preventivo</option>
+                      <option value="NO">No, si muovono con auto</option>
+                    </select>
+                  </div>
+
+                  <div className="p-4 rounded-2xl bg-stone-50 border border-stone-200 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-stone-800 flex items-center gap-1.5">
+                        <Plane className="w-3.5 h-3.5 text-amber-800" />
+                        <span>Transfer Aeroporto NCC</span>
+                      </span>
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${assistanceBadge(coupleSheetDossierForm.airportTransfersNeeded).cls}`}>
+                        {assistanceBadge(coupleSheetDossierForm.airportTransfersNeeded).label}
+                      </span>
+                    </div>
+                    <select
+                      value={coupleSheetDossierForm.airportTransfersNeeded || 'YES'}
+                      onChange={(e) => setCoupleSheetDossierForm({ ...coupleSheetDossierForm, airportTransfersNeeded: e.target.value as any })}
+                      className="w-full p-2 rounded-lg bg-white border border-stone-200 text-xs font-semibold"
+                    >
+                      <option value="YES">Sì, servizio utile</option>
+                      <option value="MAYBE">Solo su richiesta ospiti</option>
+                      <option value="NO">Non necessario</option>
+                    </select>
+                  </div>
+                </div>
+
+                {/* Hub di Arrivo Previsti */}
+                <div className="space-y-2 text-xs">
+                  <span className="font-bold text-stone-700 block">Aeroporti &amp; Hub di Arrivo Previsti</span>
+                  <div className="flex flex-wrap gap-2">
+                    {allHubOptions.map(hub => {
+                      const active = selectedHubs.includes(hub);
+                      return (
+                        <button
+                          key={hub}
+                          type="button"
+                          onClick={() => toggleDossierArray('mainArrivalHubs', hub)}
+                          className={`px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-all ${
+                            active
+                              ? 'bg-stone-900 text-white border-stone-900'
+                              : 'bg-stone-50 text-stone-600 border-stone-200 hover:bg-stone-100'
+                          }`}
+                        >
+                          {active && <Check className="w-3.5 h-3.5 text-amber-300" />}
+                          <span>{hub}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Servizi Concierge Selezionati */}
+                <div className="space-y-2 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-stone-800">Servizi Concierge Richiesti / Attivati ({selectedServices.length})</span>
+                    <span className="text-[11px] text-neutral-400">Clicca per attivare o disattivare</span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                    {allServiceKeys.map(key => {
+                      const active = selectedServices.includes(key);
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => toggleDossierArray('requestedServices', key)}
+                          className={`p-3 rounded-xl border text-left text-xs font-semibold flex items-center justify-between gap-2 cursor-pointer transition-all ${
+                            active
+                              ? 'bg-amber-900 text-white border-amber-900 shadow-2xs'
+                              : 'bg-stone-50 text-stone-600 border-stone-200 hover:bg-stone-100'
+                          }`}
+                        >
+                          <span className="leading-snug">{ONBOARDING_SERVICE_LABELS[key]}</span>
+                          {active && <Check className="w-3.5 h-3.5 text-amber-300 shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Esperienze Pugliesi Richieste */}
+                <div className="space-y-2 text-xs">
+                  <span className="font-bold text-stone-800 block">
+                    Esperienze in Puglia Selezionate dagli Sposi ({selectedExperiences.length})
+                  </span>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    {allExperienceKeys.map(key => {
+                      const active = selectedExperiences.includes(key);
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => toggleDossierArray('requestedExperiences', key)}
+                          className={`p-3 rounded-xl border text-left text-xs font-semibold flex items-center justify-between gap-2 cursor-pointer transition-all ${
+                            active
+                              ? 'bg-emerald-800 text-white border-emerald-800 shadow-2xs'
+                              : 'bg-stone-50 text-stone-600 border-stone-200 hover:bg-stone-100'
+                          }`}
+                        >
+                          <span>{ONBOARDING_EXPERIENCE_LABELS[key]}</span>
+                          {active && <Check className="w-3.5 h-3.5 text-emerald-200 shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Dettagli Date Collaterali, Atmosfera e Note per Valeria */}
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs pt-2 border-t border-neutral-100">
+                  <div>
+                    <label className="block font-bold text-stone-700 mb-1">Programma &amp; Date Collaterali (Landing)</label>
+                    <textarea
+                      rows={3}
+                      value={coupleSheetDossierForm.datesDetails ?? ''}
+                      onChange={(e) => setCoupleSheetDossierForm({ ...coupleSheetDossierForm, datesDetails: e.target.value })}
+                      placeholder="Es. Welcome drink serale, Pizza Party post nozze..."
+                      className="w-full p-2.5 bg-stone-50 border border-stone-200 rounded-xl leading-relaxed"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-stone-700 mb-1">Atmosfera / Stile Desiderato</label>
+                    <textarea
+                      rows={3}
+                      value={coupleSheetDossierForm.desiredVibe ?? ''}
+                      onChange={(e) => setCoupleSheetDossierForm({ ...coupleSheetDossierForm, desiredVibe: e.target.value })}
+                      placeholder="Stile e mood sognato dagli sposi..."
+                      className="w-full p-2.5 bg-stone-50 border border-stone-200 rounded-xl leading-relaxed"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-stone-700 mb-1">Note Speciali per Valeria</label>
+                    <textarea
+                      rows={3}
+                      value={coupleSheetDossierForm.specialNotesForValeria ?? ''}
+                      onChange={(e) => setCoupleSheetDossierForm({ ...coupleSheetDossierForm, specialNotesForValeria: e.target.value })}
+                      placeholder="Allergie, ospiti VIP, richieste di mobilità..."
+                      className="w-full p-2.5 bg-amber-50/60 border border-amber-200 rounded-xl leading-relaxed"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* SEZIONE 2: DETTAGLI GENERALI & CREDENZIALI SCHEDA SPOSI (PORTALE SPOSI) */}
+              <div className="bg-white rounded-3xl border border-neutral-200 p-6 sm:p-8 shadow-2xs space-y-5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-neutral-100 pb-4">
+                  <div>
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-rose-800">
+                      Area Riservata Sposi · Dati Portale
+                    </span>
+                    <h3 className="text-lg font-bold font-serif-luxury text-stone-900 flex items-center gap-2 mt-0.5">
+                      <Heart className="w-4 h-4 text-rose-600" />
+                      <span>Dettagli Generali, Messaggi &amp; Credenziali Coppia</span>
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleSaveCoupleSheetGeneral}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold shadow-2xs cursor-pointer self-start sm:self-auto"
+                  >
+                    <Save className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>Salva Dettagli Generali</span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+                  <div>
+                    <label className="block font-bold text-stone-700 mb-1">Nomi Sposi</label>
+                    <input
+                      type="text"
+                      value={coupleSheetGeneralForm.coupleNames}
+                      onChange={(e) => setCoupleSheetGeneralForm({ ...coupleSheetGeneralForm, coupleNames: e.target.value })}
+                      className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-semibold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-stone-700 mb-1">Data del Matrimonio</label>
+                    <input
+                      type="date"
+                      value={parseItalianDateToIso(coupleSheetGeneralForm.weddingDate)}
+                      onChange={(e) => {
+                        const iso = e.target.value;
+                        setCoupleSheetGeneralForm({ ...coupleSheetGeneralForm, weddingDate: iso ? formatDateToItalian(iso) : '' });
+                      }}
+                      className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-medium"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-stone-700 mb-1">Dress Code Suggerito</label>
+                    <input
+                      type="text"
+                      value={coupleSheetGeneralForm.dressCode}
+                      onChange={(e) => setCoupleSheetGeneralForm({ ...coupleSheetGeneralForm, dressCode: e.target.value })}
+                      className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-stone-700 mb-1">Location Principale (Masseria / Venue)</label>
+                    <input
+                      type="text"
+                      value={coupleSheetGeneralForm.venue}
+                      onChange={(e) => setCoupleSheetGeneralForm({ ...coupleSheetGeneralForm, venue: e.target.value })}
+                      className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-stone-700 mb-1">Città / Territorio</label>
+                    <input
+                      type="text"
+                      value={coupleSheetGeneralForm.city}
+                      onChange={(e) => setCoupleSheetGeneralForm({ ...coupleSheetGeneralForm, city: e.target.value })}
+                      className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-stone-700 mb-1">Nazione</label>
+                    <input
+                      type="text"
+                      value={coupleSheetGeneralForm.country}
+                      onChange={(e) => setCoupleSheetGeneralForm({ ...coupleSheetGeneralForm, country: e.target.value })}
+                      className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl"
+                    />
+                  </div>
+                </div>
+
+                {/* Credenziali Sposi */}
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 p-4 rounded-2xl bg-rose-50/50 border border-rose-200/80 text-xs">
+                  <div>
+                    <label className="block font-bold text-rose-950 mb-1">Email Sposa (Login Sposi)</label>
+                    <input
+                      type="email"
+                      value={coupleSheetGeneralForm.coupleEmail}
+                      onChange={(e) => setCoupleSheetGeneralForm({ ...coupleSheetGeneralForm, coupleEmail: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-rose-200 rounded-xl font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-rose-950 mb-1">Telefono / WhatsApp Sposa</label>
+                    <input
+                      type="tel"
+                      value={coupleSheetGeneralForm.couplePhone}
+                      onChange={(e) => setCoupleSheetGeneralForm({ ...coupleSheetGeneralForm, couplePhone: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-rose-200 rounded-xl font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-rose-950 mb-1">Password Area Sposi</label>
+                    <input
+                      type="text"
+                      value={coupleSheetGeneralForm.couplePassword}
+                      onChange={(e) => setCoupleSheetGeneralForm({ ...coupleSheetGeneralForm, couplePassword: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-rose-200 rounded-xl font-mono font-bold"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                  <div>
+                    <label className="block font-bold text-stone-700 mb-1">Messaggio di Benvenuto per gli Invitati</label>
+                    <textarea
+                      rows={3}
+                      value={coupleSheetGeneralForm.welcomeMessage}
+                      onChange={(e) => setCoupleSheetGeneralForm({ ...coupleSheetGeneralForm, welcomeMessage: e.target.value })}
+                      className="w-full p-2.5 bg-stone-50 border border-stone-200 rounded-xl leading-relaxed"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-stone-700 mb-1">La Storia degli Sposi</label>
+                    <textarea
+                      rows={3}
+                      value={coupleSheetGeneralForm.story}
+                      onChange={(e) => setCoupleSheetGeneralForm({ ...coupleSheetGeneralForm, story: e.target.value })}
+                      className="w-full p-2.5 bg-stone-50 border border-stone-200 rounded-xl leading-relaxed"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* SEZIONE 3: ORARI & TIMELINE DELLA GIORNATA */}
+              <div className="bg-white rounded-3xl border border-neutral-200 p-6 sm:p-8 shadow-2xs space-y-5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-neutral-100 pb-4">
+                  <div>
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-amber-800">
+                      Programma Nozze Inserito dalla Sposa
+                    </span>
+                    <h3 className="text-lg font-bold font-serif-luxury text-stone-900 flex items-center gap-2 mt-0.5">
+                      <Clock className="w-4 h-4 text-amber-800" />
+                      <span>Orari &amp; Timeline della Giornata ({scheduleList.length})</span>
+                    </h3>
+                  </div>
+                </div>
+
+                {scheduleList.length === 0 ? (
+                  <div className="p-6 text-center bg-stone-50 rounded-2xl border border-dashed border-stone-300 text-xs text-stone-500">
+                    Nessun momento di timeline inserito finora. Aggiungi il primo orario qui sotto.
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    {scheduleList.map(ev => (
+                      <div key={ev.id} className="p-3.5 rounded-2xl bg-stone-50 border border-stone-200 text-xs">
+                        {editingSheetScheduleId === ev.id && editingSheetScheduleDraft ? (
+                          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+                            <div className="sm:col-span-2">
+                              <label className="block text-[10px] font-bold text-stone-600 mb-1">Orario</label>
+                              <input
+                                type="text"
+                                value={editingSheetScheduleDraft.time}
+                                onChange={(e) => setEditingSheetScheduleDraft({ ...editingSheetScheduleDraft, time: e.target.value })}
+                                className="w-full p-2 bg-white border border-stone-300 rounded-lg font-mono font-bold"
+                              />
+                            </div>
+                            <div className="sm:col-span-4">
+                              <label className="block text-[10px] font-bold text-stone-600 mb-1">Titolo Momento</label>
+                              <input
+                                type="text"
+                                value={editingSheetScheduleDraft.title}
+                                onChange={(e) => setEditingSheetScheduleDraft({ ...editingSheetScheduleDraft, title: e.target.value })}
+                                className="w-full p-2 bg-white border border-stone-300 rounded-lg font-semibold"
+                              />
+                            </div>
+                            <div className="sm:col-span-4">
+                              <label className="block text-[10px] font-bold text-stone-600 mb-1">Luogo</label>
+                              <input
+                                type="text"
+                                value={editingSheetScheduleDraft.location}
+                                onChange={(e) => setEditingSheetScheduleDraft({ ...editingSheetScheduleDraft, location: e.target.value })}
+                                className="w-full p-2 bg-white border border-stone-300 rounded-lg"
+                              />
+                            </div>
+                            <div className="sm:col-span-2 flex gap-1.5 justify-end">
+                              <button
+                                type="button"
+                                onClick={handleSaveEditSheetSchedule}
+                                className="px-3 py-2 bg-emerald-700 text-white rounded-lg font-bold cursor-pointer"
+                              >
+                                Salva
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => { setEditingSheetScheduleId(null); setEditingSheetScheduleDraft(null); }}
+                                className="px-2.5 py-2 bg-stone-200 text-stone-700 rounded-lg font-semibold cursor-pointer"
+                              >
+                                ✕
+                              </button>
+                            </div>
+                            <div className="sm:col-span-12">
+                              <input
+                                type="text"
+                                value={editingSheetScheduleDraft.description || ''}
+                                onChange={(e) => setEditingSheetScheduleDraft({ ...editingSheetScheduleDraft, description: e.target.value })}
+                                placeholder="Descrizione opzionale..."
+                                className="w-full p-2 bg-white border border-stone-300 rounded-lg"
+                              />
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                            <div className="flex items-start sm:items-center gap-3">
+                              <span className="px-2.5 py-1 rounded-lg bg-stone-900 text-amber-200 font-mono font-bold shrink-0">
+                                {ev.time}
+                              </span>
+                              <div>
+                                <div className="font-bold text-stone-900">
+                                  {ev.title} <span className="font-normal text-stone-500">· 📍 {ev.location}</span>
+                                </div>
+                                {ev.description && (
+                                  <div className="text-[11px] text-stone-600 mt-0.5">{ev.description}</div>
+                                )}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1.5 self-end sm:self-center">
+                              <button
+                                type="button"
+                                onClick={() => { setEditingSheetScheduleId(ev.id); setEditingSheetScheduleDraft({ ...ev }); }}
+                                className="px-2.5 py-1 rounded-lg bg-white border border-stone-200 text-stone-700 hover:bg-stone-100 font-semibold cursor-pointer"
+                              >
+                                Modifica
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteSheetSchedule(ev.id)}
+                                className="p-1.5 text-neutral-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 cursor-pointer"
+                                title="Elimina momento"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* Aggiunta nuovo momento orario */}
+                <div className="pt-4 border-t border-neutral-100 grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end text-xs">
+                  <div className="sm:col-span-2">
+                    <label className="block text-[11px] font-bold text-stone-600 mb-1">Orario</label>
+                    <input
+                      type="text"
+                      value={newSheetScheduleItem.time}
+                      onChange={(e) => setNewSheetScheduleItem({ ...newSheetScheduleItem, time: e.target.value })}
+                      placeholder="17:30"
+                      className="w-full p-2 bg-stone-50 border border-stone-200 rounded-xl font-mono font-bold"
+                    />
+                  </div>
+                  <div className="sm:col-span-3">
+                    <label className="block text-[11px] font-bold text-stone-600 mb-1">Momento / Titolo</label>
+                    <input
+                      type="text"
+                      value={newSheetScheduleItem.title}
+                      onChange={(e) => setNewSheetScheduleItem({ ...newSheetScheduleItem, title: e.target.value })}
+                      placeholder="es. Taglio della Torta"
+                      className="w-full p-2 bg-stone-50 border border-stone-200 rounded-xl font-semibold"
+                    />
+                  </div>
+                  <div className="sm:col-span-3">
+                    <label className="block text-[11px] font-bold text-stone-600 mb-1">Luogo</label>
+                    <input
+                      type="text"
+                      value={newSheetScheduleItem.location}
+                      onChange={(e) => setNewSheetScheduleItem({ ...newSheetScheduleItem, location: e.target.value })}
+                      placeholder={selectedWedding.venue || 'Masseria'}
+                      className="w-full p-2 bg-stone-50 border border-stone-200 rounded-xl"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-[11px] font-bold text-stone-600 mb-1">Note (opz.)</label>
+                    <input
+                      type="text"
+                      value={newSheetScheduleItem.description}
+                      onChange={(e) => setNewSheetScheduleItem({ ...newSheetScheduleItem, description: e.target.value })}
+                      placeholder="Dettagli..."
+                      className="w-full p-2 bg-stone-50 border border-stone-200 rounded-xl"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <button
+                      type="button"
+                      onClick={handleAddSheetSchedule}
+                      className="w-full py-2 px-3 rounded-xl bg-stone-900 hover:bg-stone-800 text-white font-bold flex items-center justify-center gap-1 cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5 text-amber-300" />
+                      <span>Aggiungi</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* SEZIONE 4: INFO SECONDARIE GUIDA OSPITI & AVVISI BACHECA SPOSI */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                {/* Schede Informative Sposi */}
+                <div className="bg-white rounded-3xl border border-neutral-200 p-6 shadow-2xs space-y-4">
+                  <div className="border-b border-neutral-100 pb-3">
+                    <h3 className="text-base font-bold font-serif-luxury text-stone-900 flex items-center gap-2">
+                      <Info className="w-4 h-4 text-amber-800" />
+                      <span>Informazioni Secondarie &amp; Guida Ospiti ({secondaryList.length})</span>
+                    </h3>
+                    <p className="text-[11px] text-neutral-500 mt-0.5">
+                      Logistica, lista nozze, meteo, consigli gastronomici e schede create dalla sposa.
+                    </p>
+                  </div>
+
+                  <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1">
+                    {secondaryList.length === 0 ? (
+                      <div className="p-5 text-center bg-stone-50 rounded-xl border border-dashed border-stone-200 text-xs text-stone-400">
+                        Nessuna scheda informativa secondaria presente.
+                      </div>
+                    ) : (
+                      secondaryList.map(card => (
+                        <div key={card.id} className="p-3.5 rounded-2xl bg-stone-50 border border-stone-200 text-xs space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              <span className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 text-[10px] font-bold">
+                                {categoryLabelMap[card.category] || card.category}
+                              </span>
+                              <span className="font-bold text-stone-900">{card.title}</span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteSheetInfoCard(card.id)}
+                              className="text-neutral-400 hover:text-rose-600 p-1 cursor-pointer"
+                              title="Rimuovi scheda"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                          <p className="text-[11px] text-stone-600 leading-relaxed whitespace-pre-line">{card.content}</p>
+                        </div>
+                      ))
+                    )}
+                  </div>
+
+                  <div className="pt-3 border-t border-neutral-100 space-y-2 text-xs">
+                    <span className="font-bold text-stone-700 block">Aggiungi Scheda Informativa:</span>
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        placeholder="Titolo scheda (es. Dress Code)"
+                        value={newSheetInfoCard.title}
+                        onChange={(e) => setNewSheetInfoCard({ ...newSheetInfoCard, title: e.target.value })}
+                        className="px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl"
+                      />
+                      <select
+                        value={newSheetInfoCard.category}
+                        onChange={(e) => setNewSheetInfoCard({ ...newSheetInfoCard, category: e.target.value as any })}
+                        className="px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-semibold"
+                      >
+                        <option value="logistics">Logistica &amp; Arrivi</option>
+                        <option value="weather">Meteo &amp; Abbigliamento</option>
+                        <option value="gift">Lista Nozze &amp; Regali</option>
+                        <option value="food">Menù &amp; Allergie</option>
+                        <option value="tourism">Consigli Territorio</option>
+                        <option value="other">Altre Info</option>
+                      </select>
+                    </div>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        placeholder="Contenuto informativo per gli ospiti..."
+                        value={newSheetInfoCard.content}
+                        onChange={(e) => setNewSheetInfoCard({ ...newSheetInfoCard, content: e.target.value })}
+                        className="flex-1 px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleAddSheetInfoCard}
+                        className="px-3.5 py-2 bg-stone-900 text-white rounded-xl font-bold cursor-pointer"
+                      >
+                        + Aggiungi
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Avvisi Bacheca + Regali Sposi + Galleria */}
+                <div className="space-y-6">
+                  <div className="bg-white rounded-3xl border border-neutral-200 p-6 shadow-2xs space-y-4">
+                    <div className="border-b border-neutral-100 pb-3">
+                      <h3 className="text-base font-bold font-serif-luxury text-stone-900 flex items-center gap-2">
+                        <Megaphone className="w-4 h-4 text-rose-700" />
+                        <span>Avvisi Bacheca Sposi ({announcementsList.length})</span>
+                      </h3>
+                      <p className="text-[11px] text-neutral-500 mt-0.5">
+                        Comunicazioni e aggiornamenti pubblicati in bacheca per tutti gli invitati.
+                      </p>
+                    </div>
+
+                    <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                      {announcementsList.length === 0 ? (
+                        <div className="p-4 text-center bg-stone-50 rounded-xl border border-dashed border-stone-200 text-xs text-stone-400">
+                          Nessun avviso pubblicato in bacheca.
+                        </div>
+                      ) : (
+                        announcementsList.map(ann => (
+                          <div key={ann.id} className={`p-3 rounded-xl border text-xs flex items-start justify-between gap-2 ${ann.urgent ? 'bg-rose-50 border-rose-200' : 'bg-stone-50 border-stone-200'}`}>
+                            <div>
+                              <div className="font-bold text-stone-900 flex items-center gap-1.5">
+                                {ann.urgent && <span className="px-1.5 py-0.5 rounded bg-rose-600 text-white text-[9px] uppercase">Urgente</span>}
+                                <span>{ann.title}</span>
+                                <span className="text-[10px] font-normal text-stone-400">({ann.date})</span>
+                              </div>
+                              <p className="text-[11px] text-stone-600 mt-0.5">{ann.message}</p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteSheetAnnouncement(ann.id)}
+                              className="text-neutral-400 hover:text-rose-600 p-1 cursor-pointer shrink-0"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ))
+                      )}
+                    </div>
+
+                    <div className="pt-2 border-t border-neutral-100 space-y-2 text-xs">
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          placeholder="Titolo avviso..."
+                          value={newSheetAnnouncement.title}
+                          onChange={(e) => setNewSheetAnnouncement({ ...newSheetAnnouncement, title: e.target.value })}
+                          className="flex-1 px-3 py-1.5 bg-stone-50 border border-stone-200 rounded-xl"
+                        />
+                        <label className="flex items-center gap-1 text-[11px] font-semibold text-rose-800 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={newSheetAnnouncement.urgent}
+                            onChange={(e) => setNewSheetAnnouncement({ ...newSheetAnnouncement, urgent: e.target.checked })}
+                          />
+                          Urgente
+                        </label>
+                      </div>
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          placeholder="Testo avviso per gli ospiti..."
+                          value={newSheetAnnouncement.message}
+                          onChange={(e) => setNewSheetAnnouncement({ ...newSheetAnnouncement, message: e.target.value })}
+                          className="flex-1 px-3 py-1.5 bg-stone-50 border border-stone-200 rounded-xl"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleAddSheetAnnouncement}
+                          className="px-3.5 py-1.5 bg-rose-700 hover:bg-rose-800 text-white rounded-xl font-bold cursor-pointer"
+                        >
+                          Pubblica
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Servizi Offerti / Richieste Regali Sposi & Galleria */}
+                  <div className="bg-white rounded-3xl border border-neutral-200 p-6 shadow-2xs space-y-3 text-xs">
+                    <div className="flex items-center justify-between border-b border-neutral-100 pb-2.5">
+                      <h3 className="text-base font-bold font-serif-luxury text-stone-900 flex items-center gap-2">
+                        <Gift className="w-4 h-4 text-amber-700" />
+                        <span>Servizi Offerti dagli Sposi &amp; Galleria</span>
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAlbumWeddingFilter(selectedWedding.id);
+                          setActiveTab('albums');
+                        }}
+                        className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-900 hover:underline cursor-pointer"
+                      >
+                        <ImageIcon className="w-3.5 h-3.5" />
+                        <span>Album ({galleryList.length} sposi · {albumList.length} ospiti)</span>
+                      </button>
+                    </div>
+
+                    {giftRequestsList.length === 0 ? (
+                      <p className="text-[11px] text-stone-500">
+                        Nessuna richiesta di servizio offerto agli ospiti inviata dagli sposi finora.
+                      </p>
+                    ) : (
+                      <div className="space-y-2">
+                        {giftRequestsList.map(req => (
+                          <div key={req.id} className="p-2.5 rounded-xl bg-amber-50/60 border border-amber-200 flex items-center justify-between gap-2">
+                            <div>
+                              <div className="font-bold text-stone-900">{req.serviceTitle}</div>
+                              <div className="text-[10px] text-stone-600">
+                                {req.guestsCount} pax · Stima: €{req.totalEstimatedAmount} {req.coupleNotes ? `· "${req.coupleNotes}"` : ''}
+                              </div>
+                            </div>
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                              req.status === 'APPROVED' ? 'bg-emerald-100 text-emerald-800' : req.status === 'REJECTED' ? 'bg-rose-100 text-rose-800' : 'bg-amber-100 text-amber-900'
+                            }`}>
+                              {req.status}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
               </div>
             </div>
           );

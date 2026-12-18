@@ -505,8 +505,13 @@ function loadWeddingsFromDisk() {
           const cleanG = (d.groomName || 'SPOSO').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
           const year = d.weddingDate ? d.weddingDate.split('-')[0] : '2026';
           const baseCode = d.convertedWeddingCode || `${cleanB}-${cleanG}-${year}`;
-          const exists = weddings.some(w => (w.weddingCode || '').toUpperCase() === baseCode.toUpperCase());
-          if (!exists) {
+          const existingIdx = weddings.findIndex(w => (w.weddingCode || '').toUpperCase() === baseCode.toUpperCase());
+          if (existingIdx >= 0) {
+            if (!weddings[existingIdx].onboardingDossier) {
+              weddings[existingIdx].onboardingDossier = d;
+              changed = true;
+            }
+          } else {
             const coupleNames = `${d.brideName} & ${d.groomName}`;
             weddings.unshift({
               id: d.id ? `wed-${d.id}` : `wed-${Date.now()}`,
@@ -543,6 +548,7 @@ function loadWeddingsFromDisk() {
               ],
               broadcastAnnouncements: [],
               giftRequests: [],
+              onboardingDossier: d,
               notifications: [
                 {
                   id: `alert-onboard-${Date.now()}`,
@@ -554,7 +560,7 @@ function loadWeddingsFromDisk() {
                   description: `Compilato da ${coupleNames}. Contatto: ${d.phoneWhatsapp || ''}. Password sposi: Sposi2026!`,
                   timestamp: 'Oggi',
                   read: false,
-                  actionTab: 'weddings'
+                  actionTab: 'couple_sheet'
                 }
               ]
             });
@@ -1536,16 +1542,41 @@ app.post('/api/onboarding', async (req, res) => {
     const cleanB = (dossier.brideName || 'SPOSA').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
     const cleanG = (dossier.groomName || 'SPOSO').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
     const year = dossier.weddingDate ? dossier.weddingDate.split('-')[0] : '2026';
-    let baseCode = `${cleanB}-${cleanG}-${year}`;
+    let baseCode = (dossier.convertedWeddingCode || `${cleanB}-${cleanG}-${year}`).trim().toUpperCase();
 
     let currentWeddings = loadWeddingsFromDisk();
-    if (currentWeddings.some(w => (w.weddingCode || '').toUpperCase() === baseCode)) {
+    if (!dossier.convertedWeddingCode && currentWeddings.some(w => (w.weddingCode || '').toUpperCase() === baseCode)) {
       baseCode = `${baseCode}-${Math.floor(Math.random() * 90 + 10)}`;
     }
 
+    const newDossier = {
+      id: dossier.id || `onboarding-${Date.now()}`,
+      submittedAt: dossier.submittedAt || new Date().toISOString(),
+      ...dossier,
+      status: 'CONVERTED',
+      convertedWeddingCode: baseCode
+    };
+
     const coupleNames = `${dossier.brideName} & ${dossier.groomName}`;
+    const secondaryCards = [
+      {
+        id: `sec-${Date.now()}-1`,
+        title: 'Logistica & Transfer',
+        category: 'logistics',
+        content: `Aeroporti consigliati: ${(dossier.mainArrivalHubs || []).join(', ') || 'Bari e Brindisi'}. Assistenza Hotel: ${dossier.hotelAssistanceNeeded || 'YES'} · Navette Giorno Nozze: ${dossier.shuttleWeddingDayNeeded || 'YES'} · Transfer NCC: ${dossier.airportTransfersNeeded || 'YES'}.`
+      }
+    ];
+    if (dossier.datesDetails && dossier.datesDetails.trim()) {
+      secondaryCards.push({
+        id: `sec-${Date.now()}-2`,
+        title: 'Programma & Eventi Collaterali',
+        category: 'other',
+        content: dossier.datesDetails.trim()
+      });
+    }
+
     const newWedding = {
-      id: `wed-${Date.now()}`,
+      id: dossier.weddingId || `wed-${Date.now()}`,
       weddingCode: baseCode,
       coupleNames: coupleNames,
       coupleEmail: dossier.coupleEmail || '',
@@ -1586,16 +1617,10 @@ app.post('/api/onboarding', async (req, res) => {
       ],
       galleryPhotos: [],
       weddingAlbumPhotos: [],
-      secondaryInfo: [
-        {
-          id: `sec-${Date.now()}-1`,
-          title: 'Logistica & Transfer',
-          category: 'logistics',
-          content: `Aeroporti consigliati: ${(dossier.mainArrivalHubs || []).join(', ') || 'Bari e Brindisi'}. Valeria organizza le navette per tutti i trasferimenti.`
-        }
-      ],
+      secondaryInfo: secondaryCards,
       broadcastAnnouncements: [],
       giftRequests: [],
+      onboardingDossier: newDossier,
       notifications: [
         {
           id: `alert-${Date.now()}`,
@@ -1607,24 +1632,21 @@ app.post('/api/onboarding', async (req, res) => {
           description: `Compilato da ${coupleNames}. Contatto: ${dossier.phoneWhatsapp}. Password sposi: Sposi2026!`,
           timestamp: `Oggi, ${new Date().toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}`,
           read: false,
-          actionTab: 'weddings'
+          actionTab: 'couple_sheet'
         }
       ]
     };
 
-    // Aggiungi immediatamente in cima all'elenco dei matrimoni
-    currentWeddings.unshift(newWedding);
+    // Aggiungi o aggiorna immediatamente nell'elenco dei matrimoni
+    const existIdx = currentWeddings.findIndex(w => (w.weddingCode || '').toUpperCase() === baseCode);
+    if (existIdx >= 0) {
+      currentWeddings[existIdx] = { ...currentWeddings[existIdx], ...newWedding };
+    } else {
+      currentWeddings.unshift(newWedding);
+    }
     saveJsonFile('weddings.json', currentWeddings);
 
     const currentList = loadJsonFile('onboarding.json', []);
-    const newDossier = {
-      id: dossier.id || `onboarding-${Date.now()}`,
-      submittedAt: dossier.submittedAt || new Date().toISOString(),
-      status: 'CONVERTED',
-      convertedWeddingCode: baseCode,
-      ...dossier
-    };
-
     const updatedList = [newDossier, ...currentList.filter(d => d.id !== newDossier.id)];
     saveJsonFile('onboarding.json', updatedList);
 
@@ -1645,6 +1667,7 @@ app.post('/api/onboarding', async (req, res) => {
           <div style="background: #fafaf9; border: 1px solid #e7e5e4; border-radius: 12px; padding: 18px; margin: 20px 0;">
             <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
               <tr><td style="padding: 6px 0; color: #78716c; width: 140px;"><strong>Coppia:</strong></td><td style="padding: 6px 0; font-weight: bold; color: #1c1917;">${newDossier.brideName} & ${newDossier.groomName}</td></tr>
+              <tr><td style="padding: 6px 0; color: #78716c;"><strong>Codice Matrimonio:</strong></td><td style="padding: 6px 0; font-family: monospace; font-weight: bold; color: #b45309;">${baseCode}</td></tr>
               <tr><td style="padding: 6px 0; color: #78716c;"><strong>Data Nozze:</strong></td><td style="padding: 6px 0;">${newDossier.weddingDate || 'Da definire'}</td></tr>
               <tr><td style="padding: 6px 0; color: #78716c;"><strong>Location / Masseria:</strong></td><td style="padding: 6px 0;">${newDossier.venueLocation || 'Puglia'}</td></tr>
               <tr><td style="padding: 6px 0; color: #78716c;"><strong>Email Sposa:</strong></td><td style="padding: 6px 0;"><a href="mailto:${newDossier.coupleEmail}" style="color: #b45309;">${newDossier.coupleEmail}</a></td></tr>
@@ -1660,35 +1683,38 @@ app.post('/api/onboarding', async (req, res) => {
           </div>
           <div style="text-align: center; margin: 28px 0 10px 0;">
             <a href="${adminUrl}" style="background: #b45309; color: #ffffff; text-decoration: none; padding: 12px 24px; border-radius: 10px; font-weight: bold; font-size: 14px; display: inline-block;">
-              Accedi al Portale per Creare il Matrimonio
+              Accedi al Portale e Apri Scheda Sposi
             </a>
           </div>
           <p style="font-size: 11px; color: #a8a29e; text-align: center; margin-top: 18px;">
-            Nel portale Valeria troverà la scheda dossier in "Invito Sposi & Landing Page" con il pulsante <strong>Crea Matrimonio dal Dossier</strong> per renderlo immediatamente effettivo.
+            Nel portale Valeria troverà sia il matrimonio già attivo con la scheda completa "Scheda Sposi &amp; Dossier", sia il riepilogo nella sezione "Invito Sposi &amp; Landing Page".
           </p>
         </div>
       </div>
     `;
 
     const emailText = `Nuovo Questionario Onboarding Sposi Ricevuto!
+Codice Matrimonio: ${baseCode}
 Coppia: ${newDossier.brideName} & ${newDossier.groomName}
 Data Nozze: ${newDossier.weddingDate || 'Da definire'}
 Location: ${newDossier.venueLocation || 'Puglia'}
 Email: ${newDossier.coupleEmail}
 WhatsApp: ${newDossier.phoneWhatsapp}
-Invitati: ${newDossier.estimatedGuestsCount || 80}
+Invitati: ${newDossier.estimatedGuestsCount || 80} (${newDossier.outOfTownGuestsCount || 50} da fuori)
 Canale Kickoff: ${newDossier.kickoffCallChannel || 'WHATSAPP'}
 
-Accedi al portale per convertire il dossier in matrimonio effettivo:
+Accedi al portale per gestire la Scheda Sposi & Dossier:
 ${adminUrl}`;
 
+    let emailSent = false;
     try {
-      await sendDirectSmtpEmail({
+      const emailRes = await sendDirectSmtpEmail({
         to: 'apulianweddingconcierge@gmail.com',
         subject,
         html: emailHtml,
         text: emailText
       });
+      emailSent = Boolean(emailRes?.success);
     } catch (e) {
       console.error('Direct SMTP onboarding error:', e);
     }
@@ -1706,7 +1732,7 @@ ${adminUrl}`;
       saveJsonFile('audit_logs.json', logs.slice(0, 100));
     } catch {}
 
-    return res.status(201).json({ success: true, dossier: newDossier, wedding: newWedding });
+    return res.status(201).json({ success: true, emailSent, dossier: newDossier, wedding: newWedding });
   } catch (err) {
     return res.status(500).json({ success: false, message: err.message });
   }

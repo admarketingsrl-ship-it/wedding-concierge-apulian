@@ -280,8 +280,10 @@ export default function App() {
               try {
                 localStorage.setItem(WEDDINGS_STORAGE_KEY, JSON.stringify(merged));
               } catch {}
+              mergeOnboardingDossiersFromWeddings(merged);
               return merged;
             }
+            mergeOnboardingDossiersFromWeddings(merged);
             return prev;
           });
         }
@@ -525,19 +527,98 @@ export default function App() {
     });
   };
 
+  // Estrae e unisce eventuali dossier onboarding incorporati nei matrimoni (es. salvati su Firestore da altri dispositivi)
+  const mergeOnboardingDossiersFromWeddings = (weddingList: WeddingData[]) => {
+    const embeddedDossiers: CoupleOnboardingDossier[] = [];
+    weddingList.forEach(w => {
+      if (w.onboardingDossier && (w.onboardingDossier.brideName || w.onboardingDossier.groomName || w.onboardingDossier.id)) {
+        embeddedDossiers.push({
+          ...w.onboardingDossier,
+          status: w.onboardingDossier.status || 'CONVERTED',
+          convertedWeddingCode: w.onboardingDossier.convertedWeddingCode || w.weddingCode
+        });
+      }
+    });
+    if (embeddedDossiers.length === 0) return;
+
+    setOnboardingDossiers(prev => {
+      const map = new Map<string, CoupleOnboardingDossier>();
+      prev.forEach(d => {
+        const key = (d.convertedWeddingCode || d.id).trim().toUpperCase();
+        map.set(key, d);
+      });
+      let changed = false;
+      embeddedDossiers.forEach(d => {
+        const key = (d.convertedWeddingCode || d.id).trim().toUpperCase();
+        const existing = map.get(key);
+        if (!existing) {
+          map.set(key, d);
+          changed = true;
+        } else if (
+          existing.status !== d.status ||
+          existing.convertedWeddingCode !== d.convertedWeddingCode ||
+          existing.estimatedGuestsCount !== d.estimatedGuestsCount ||
+          existing.specialNotesForValeria !== d.specialNotesForValeria
+        ) {
+          map.set(key, { ...existing, ...d });
+          changed = true;
+        }
+      });
+      if (!changed) return prev;
+      const merged = Array.from(map.values()).sort((a, b) =>
+        (b.submittedAt || '').localeCompare(a.submittedAt || '')
+      );
+      try {
+        localStorage.setItem('apulian_onboarding_dossiers_v1', JSON.stringify(merged));
+      } catch {}
+      return merged;
+    });
+  };
+
   const handleSubmitOnboardingDossier = async (dossier: CoupleOnboardingDossier): Promise<boolean> => {
-    // 1. Costruisci il matrimonio attivo immediatamente
+    // 1. Genera codice univoco verificando sia lo stato attuale sia localStorage
     const cleanB = (dossier.brideName || 'SPOSA').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
     const cleanG = (dossier.groomName || 'SPOSO').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
     const year = dossier.weddingDate ? dossier.weddingDate.split('-')[0] : '2026';
     let baseCode = `${cleanB}-${cleanG}-${year}`;
-    if (weddings.some(w => (w.weddingCode || '').toUpperCase() === baseCode)) {
+
+    let storedWeddings: WeddingData[] = [];
+    try {
+      const raw = localStorage.getItem(WEDDINGS_STORAGE_KEY);
+      if (raw) storedWeddings = JSON.parse(raw);
+    } catch {}
+    const knownWeddings = weddings.length > 0 ? weddings : storedWeddings;
+    if (knownWeddings.some(w => (w.weddingCode || '').toUpperCase() === baseCode)) {
       baseCode = `${baseCode}-${Math.floor(Math.random() * 90 + 10)}`;
     }
 
+    const nextDossier: CoupleOnboardingDossier = {
+      ...dossier,
+      status: 'CONVERTED',
+      convertedWeddingCode: baseCode
+    };
+
     const coupleNames = `${dossier.brideName} & ${dossier.groomName}`;
+    const secondaryCards: WeddingData['secondaryInfo'] = [
+      {
+        id: `sec-log-${Date.now()}`,
+        title: 'Logistica & Transfer',
+        category: 'logistics',
+        content: `Aeroporti consigliati: ${(dossier.mainArrivalHubs || []).join(', ') || 'Bari e Brindisi'}. Assistenza Hotel: ${dossier.hotelAssistanceNeeded || 'YES'} · Navette Giorno Nozze: ${dossier.shuttleWeddingDayNeeded || 'YES'} · Transfer NCC: ${dossier.airportTransfersNeeded || 'YES'}.`
+      }
+    ];
+    if (dossier.datesDetails && dossier.datesDetails.trim()) {
+      secondaryCards.push({
+        id: `sec-prog-${Date.now()}`,
+        title: 'Programma & Eventi Collaterali',
+        category: 'other',
+        content: dossier.datesDetails.trim()
+      });
+    }
+
+    const weddingId = `wed-${Date.now()}`;
     const localWedding: WeddingData = {
-      id: `wed-${Date.now()}`,
+      id: weddingId,
       weddingCode: baseCode,
       coupleNames: coupleNames,
       coupleEmail: dossier.coupleEmail,
@@ -554,23 +635,22 @@ export default function App() {
       conciergePhone: '+39 340 1234567',
       conciergeWhatsApp: '+39 340 1234567',
       dressCode: 'Abito elegante / Puglia Chic tra gli ulivi',
-      story: `Matrimonio di ${coupleNames} a ${dossier.venueLocation || 'Masseria'}. Invitati previsti: ${dossier.estimatedGuestsCount || 80}. Note: ${dossier.specialNotesForValeria || 'Nessuna nota aggiuntiva'}. ${dossier.desiredVibe || ''}`,
+      story: `Matrimonio di ${coupleNames} a ${dossier.venueLocation || 'Masseria'}. Invitati previsti: ${dossier.estimatedGuestsCount || 80} (${dossier.outOfTownGuestsCount || 0} da fuori/estero). ${dossier.desiredVibe ? `Atmosfera: ${dossier.desiredVibe}.` : ''} ${dossier.specialNotesForValeria ? `Note: ${dossier.specialNotesForValeria}` : ''}`.trim(),
       hotels: [],
       transfers: [],
       experiences: [],
       extraServices: [],
       guests: [],
       schedule: [
-        { id: `sch-1`, time: '17:30', title: 'Cerimonia Ufficiale', location: dossier.ceremonyTypeAndLocation || dossier.venueLocation || 'Masseria', description: 'Accoglienza ospiti e rito' },
-        { id: `sch-2`, time: '19:30', title: 'Aperitivo & Ricevimento Pugliese', location: dossier.venueLocation || 'Masseria', description: 'Cena tipica sotto le luminarie pugliesi e festa' }
+        { id: `sch-1-${Date.now()}`, time: '17:30', title: 'Cerimonia Ufficiale', location: dossier.ceremonyTypeAndLocation || dossier.venueLocation || 'Masseria', description: 'Accoglienza ospiti e rito' },
+        { id: `sch-2-${Date.now()}`, time: '19:30', title: 'Aperitivo & Ricevimento Pugliese', location: dossier.venueLocation || 'Masseria', description: 'Cena tipica sotto le luminarie pugliesi e festa' }
       ],
       galleryPhotos: [],
       weddingAlbumPhotos: [],
-      secondaryInfo: [
-        { id: `sec-1`, title: 'Logistica & Transfer', category: 'logistics', content: `Aeroporti consigliati: ${(dossier.mainArrivalHubs || []).join(', ') || 'Bari e Brindisi'}. Valeria organizza le navette per tutti i trasferimenti.` }
-      ],
+      secondaryInfo: secondaryCards,
       broadcastAnnouncements: [],
       giftRequests: [],
+      onboardingDossier: nextDossier,
       notifications: [
         {
           id: `alert-${Date.now()}`,
@@ -579,62 +659,79 @@ export default function App() {
           authorName: coupleNames,
           authorRole: 'sposi',
           title: `Nuovo Matrimonio creato da questionario onboarding!`,
-          description: `Compilato da ${coupleNames}. Contatto: ${dossier.phoneWhatsapp}. Password sposi: Sposi2026!`,
+          description: `Compilato da ${coupleNames} (${dossier.estimatedGuestsCount || 80} invitati). Contatto: ${dossier.phoneWhatsapp}. Password sposi: Sposi2026!`,
           timestamp: 'Oggi',
           read: false,
-          actionTab: 'weddings'
+          actionTab: 'couple_sheet'
         }
       ]
     };
 
-    // Salva immediatamente nel catalogo matrimoni e aggiorna stato
-    handleUpdateWeddings([localWedding, ...weddings.filter(w => w.weddingCode !== baseCode)]);
+    // 2. Aggiorna stato locale + localStorage in modo sicuro con updater funzionale
+    setWeddings(prev => {
+      const next = [localWedding, ...prev.filter(w => (w.weddingCode || '').toUpperCase() !== baseCode)];
+      try {
+        localStorage.setItem(WEDDINGS_STORAGE_KEY, JSON.stringify(next));
+      } catch {}
+      try {
+        if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+          const bc = new BroadcastChannel('apulian_weddings_sync');
+          bc.postMessage({ type: 'WEDDING_UPDATED', wedding: localWedding });
+          bc.close();
+        }
+      } catch {}
+      return next;
+    });
 
-    const nextDossier: CoupleOnboardingDossier = {
-      ...dossier,
-      status: 'CONVERTED',
-      convertedWeddingCode: baseCode
-    };
+    setOnboardingDossiers(prev => {
+      const nextList = [nextDossier, ...prev.filter(d => d.id !== dossier.id)];
+      try {
+        localStorage.setItem('apulian_onboarding_dossiers_v1', JSON.stringify(nextList));
+      } catch {}
+      return nextList;
+    });
 
-    const nextList = [nextDossier, ...onboardingDossiers.filter(d => d.id !== dossier.id)];
-    setOnboardingDossiers(nextList);
+    // 3. Attendi il salvataggio reale su Firestore (critico per cross-device & Vercel)
     try {
-      localStorage.setItem('apulian_onboarding_dossiers_v1', JSON.stringify(nextList));
-    } catch {}
+      await saveWeddingToFirestore(localWedding);
+    } catch (fErr) {
+      console.warn('Errore salvataggio Firestore onboarding wedding:', fErr);
+    }
 
     setSyncFeedback(`Nuovo matrimonio ${baseCode} creato con successo per ${dossier.brideName} & ${dossier.groomName}!`);
     setTimeout(() => setSyncFeedback(null), 7000);
 
+    // 4. Salva su backend Express / invia notifica email a Valeria
+    let emailAlreadySent = false;
     try {
       const res = await fetch('/api/onboarding', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(nextDossier)
+        body: JSON.stringify({ ...nextDossier, weddingId })
       });
       if (res.ok) {
         const resData = await res.json();
-        if (resData?.wedding) {
-          handleUpdateWeddings([resData.wedding, ...weddings.filter(w => w.weddingCode !== resData.wedding.weddingCode)]);
-        }
+        emailAlreadySent = Boolean(resData?.emailSent);
       }
     } catch (e) {
       console.warn('Errore salvataggio dossier su server:', e);
     }
 
-    // Ridondanza invio notifica email a Valeria via server email gateway
-    try {
-      fetch('/api/send-email', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          to: 'apulianweddingconcierge@gmail.com',
-          provider: 'smtp',
-          subject: `💍 Nuovo Matrimonio da Onboarding: ${dossier.brideName} & ${dossier.groomName}`,
-          text: `Nuovo questionario ricevuto da ${dossier.brideName} & ${dossier.groomName} per ${dossier.venueLocation || 'Puglia'} (${dossier.weddingDate || 'Data da definire'}). Contatto: ${dossier.phoneWhatsapp} (${dossier.coupleEmail}).`,
-          html: `<p>Nuovo questionario ricevuto da <strong>${dossier.brideName} & ${dossier.groomName}</strong></p><p>Location: ${dossier.venueLocation || 'Puglia'} | Data: ${dossier.weddingDate || 'Da definire'}</p><p>Contatto: ${dossier.phoneWhatsapp} (${dossier.coupleEmail})</p>`
-        })
-      }).catch(() => {});
-    } catch {}
+    if (!emailAlreadySent) {
+      try {
+        await fetch('/api/send-email', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            to: 'apulianweddingconcierge@gmail.com',
+            provider: 'smtp',
+            subject: `💍 Nuovo Matrimonio da Onboarding: ${dossier.brideName} & ${dossier.groomName}`,
+            text: `Nuovo questionario ricevuto da ${dossier.brideName} & ${dossier.groomName} per ${dossier.venueLocation || 'Puglia'} (${dossier.weddingDate || 'Data da definire'}). Codice: ${baseCode}. Invitati stimati: ${dossier.estimatedGuestsCount || 80}. Contatto: ${dossier.phoneWhatsapp} (${dossier.coupleEmail}).`,
+            html: `<p>Nuovo questionario ricevuto da <strong>${dossier.brideName} &amp; ${dossier.groomName}</strong></p><p><strong>Codice Matrimonio:</strong> ${baseCode}</p><p>Location: ${dossier.venueLocation || 'Puglia'} | Data: ${dossier.weddingDate || 'Da definire'} | Invitati: ${dossier.estimatedGuestsCount || 80}</p><p>Contatto: ${dossier.phoneWhatsapp} (${dossier.coupleEmail})</p>`
+          })
+        });
+      } catch {}
+    }
 
     return true;
   };
@@ -843,11 +940,12 @@ export default function App() {
             return !deletedCodes.includes(code) && !deletedCodes.includes(id);
           });
 
-          if (isMounted && firestoreWeddings) {
+          if (isMounted && firestoreWeddings && firestoreWeddings.length > 0) {
             setWeddings(firestoreWeddings);
             try {
               localStorage.setItem(WEDDINGS_STORAGE_KEY, JSON.stringify(firestoreWeddings));
             } catch {}
+            mergeOnboardingDossiersFromWeddings(firestoreWeddings);
           }
         } catch (fErr) {
           console.warn('Errore lettura matrimoni Firestore:', fErr);
@@ -875,10 +973,13 @@ export default function App() {
           const id = (w.id || '').trim();
           return !deletedCodes.includes(code) && !deletedCodes.includes(id);
         });
-        setWeddings(filteredList);
-        try {
-          localStorage.setItem(WEDDINGS_STORAGE_KEY, JSON.stringify(filteredList));
-        } catch {}
+        if (filteredList.length > 0 || firestoreList.length > 0) {
+          setWeddings(filteredList);
+          try {
+            localStorage.setItem(WEDDINGS_STORAGE_KEY, JSON.stringify(filteredList));
+          } catch {}
+          mergeOnboardingDossiersFromWeddings(filteredList);
+        }
       });
     } catch (err) {
       console.warn('Errore sottoscrizione Firestore matrimoni:', err);
@@ -1015,11 +1116,11 @@ export default function App() {
         source: 'COUPLE_UPDATE',
         authorName: updatedWedding.coupleNames || 'Sposi',
         authorRole: 'sposi',
-        title: `Aggiornamento dettagli matrimonio dagli sposi`,
+        title: `Aggiornamento scheda sposi (dettagli, orari o info)`,
         description: `Modificati programma, location o annunci per ${updatedWedding.coupleNames}`,
         timestamp: `Oggi, ${nowTime}`,
         read: false,
-        actionTab: 'weddings'
+        actionTab: 'couple_sheet'
       };
       updatedWedding.notifications = [coupleAlert, ...(updatedWedding.notifications || [])];
     }

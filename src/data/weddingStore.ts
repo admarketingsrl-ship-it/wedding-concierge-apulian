@@ -425,13 +425,36 @@ export interface WeddingAlertNotification {
   description: string;
   timestamp: string;
   read: boolean;
-  actionTab?: 'weddings' | 'wishlist' | 'guests' | 'hotels' | 'chat' | 'payments' | 'services' | 'experiences' | 'transfers';
+  actionTab?: 'weddings' | 'couple_sheet' | 'wishlist' | 'guests' | 'hotels' | 'chat' | 'payments' | 'services' | 'experiences' | 'transfers';
   preferredDate?: string;
   participantsCount?: number;
   budgetRange?: string;
   guestEmail?: string;
   guestPhone?: string;
 }
+
+export const ONBOARDING_SERVICE_LABELS: Record<string, string> = {
+  GUEST_CONCIERGE_CHAT: 'Assistenza Concierge WhatsApp H24',
+  WEB_APP_PORTAL: 'Web App Nozze con Codice Riservato',
+  HOTEL_ROOM_BLOCKS: 'Gestione & Prenotazione Hotel Convenzionati',
+  WEDDING_SHUTTLES: 'Navette e Minivan Giorno Matrimonio',
+  AIRPORT_NCC: 'Transfer Aeroporto Bari / Brindisi NCC',
+  BEAUTY_STYLING: 'Hair Stylist & Trucco in Camera',
+  BABYSITTING: 'Babysitting & Animazione Bimbi',
+  VINTAGE_CAR: "Auto d'Epoca o Cabriolet per gli Sposi"
+};
+
+export const ONBOARDING_EXPERIENCE_LABELS: Record<string, string> = {
+  BOAT_TOUR_POLIGNANO: 'Tour in Barca a Polignano',
+  WINE_OIL_TASTING: 'Degustazione Vini & Olio EVO',
+  COOKING_CLASS_ORECCHIETTE: 'Cooking Class Orecchiette'
+};
+
+export const ONBOARDING_DURATION_LABELS: Record<string, string> = {
+  SINGLE_DAY: 'Giorno Singolo (Cerimonia & Ricevimento)',
+  WEEKEND_2DAYS: 'Weekend di nozze (2 giorni: Welcome Dinner + Nozze)',
+  MULTIDAY_3PLUS: 'Multi-Day Experience (3+ giorni: Welcome, Nozze, Pool/Pizza Party)'
+};
 
 export interface WeddingData {
   id: string;
@@ -465,6 +488,7 @@ export interface WeddingData {
   giftRequests?: CoupleGiftRequest[];
   notifications?: WeddingAlertNotification[];
   itemPaymentStatuses?: Record<string, 'PAID' | 'PENDING'>;
+  onboardingDossier?: CoupleOnboardingDossier;
 }
 
 export const INITIAL_ADMIN_SETTINGS: AdminSettings = {
